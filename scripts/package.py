@@ -21,12 +21,14 @@ dll = project.stem + '.dll'
 archive = root / 'packages' / f'{project.stem}_{version}.zip'
 archive.parent.mkdir(exist_ok=True)
 metadata = {k: v for k, v in plugin.items() if k != 'versions'}
-metadata.update(version=version, targetAbi='12.4.0.0', assemblies=[dll], status='Active')
+icon = root / 'assets' / metadata.pop('imageUrl').rsplit('/', 1)[-1]
+metadata.update(imagePath=icon.name, version=version, targetAbi='12.4.0.0', assemblies=[dll], status='Active')
 with TemporaryDirectory(dir=root) as temp:
     stage = Path(temp)
     subprocess.run(['dotnet', 'build', str(project), '-c', 'Release', '-o', temp], check=True)
     with ZipFile(stage / archive.name, 'w', ZIP_DEFLATED) as package:
         package.write(stage / dll, dll)
+        package.write(icon, icon.name)
         package.writestr('meta.json', json.dumps(metadata, indent=2))
     versions.insert(0, dict(version=version, targetAbi=metadata['targetAbi'],
         sourceUrl='https://raw.githubusercontent.com/RI-Rafi/jellyfin_device_activity_monitor/main/packages/' + archive.name,

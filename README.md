@@ -1,3 +1,5 @@
+<img src="assets/device-activity-monitor.png" alt="Device Activity Monitor" width="144">
+
 # Device Activity Monitor
 
 Device Activity Monitor is a Jellyfin 12.4 server plugin for administrators. It shows which devices received data, what they played and how many megabytes Jellyfin sent for each title. It has its own dashboard page and adds nothing to the top bar.

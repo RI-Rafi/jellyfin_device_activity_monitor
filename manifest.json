@@ -6,7 +6,15 @@
     "category": "General",
     "overview": "Review daily Jellyfin traffic and playback by device.",
     "description": "See media bytes per title, IP history, play starts and optional speed tests and server snapshots. Export activity to CSV.",
+    "imageUrl": "https://raw.githubusercontent.com/RI-Rafi/jellyfin_device_activity_monitor/main/assets/device-activity-monitor.png",
     "versions": [
+      {
+        "version": "1.0.0.1",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/RI-Rafi/jellyfin_device_activity_monitor/main/packages/Jellyfin.Plugin.DeviceActivityMonitor_1.0.0.1.zip",
+        "checksum": "5439cf35845142549df3cbd016769769",
+        "timestamp": "2026-12-15T14:37:44Z"
+      },
       {
         "version": "1.0.0.0",
         "targetAbi": "12.4.0.0",

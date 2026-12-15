@@ -110,7 +110,10 @@ def prepare(work):
     with zipfile.ZipFile(package) as archive:
         metadata = json.loads(archive.read("meta.json"))
         assert metadata["guid"] == CATALOG["guid"] and metadata["version"] == version["version"]
-        assert set(archive.namelist()) == {"meta.json", *metadata["assemblies"]}
+        icon = metadata["imagePath"]
+        assert CATALOG["imageUrl"].endswith("/assets/" + icon)
+        assert set(archive.namelist()) == {"meta.json", icon, *metadata["assemblies"]}
+        assert archive.read(icon) == (ROOT / "assets" / icon).read_bytes()
         archive.extractall(directory)
     series = work / "shows" / "Sample Show (2025)" / "Season 01"
     series.mkdir(parents=True)
