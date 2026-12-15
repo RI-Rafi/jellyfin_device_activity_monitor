@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Device Activity Monitor</title></head>
+<body>
+<div id="damPage" data-role="page" class="page type-interior pluginConfigurationPage">
+<style>
+#damPage { --line: #ffffff24; --muted: #adb5bf; --accent: #59c8ff; color: #ecf1f5 }
+#damPage [hidden] { display:none!important }
+#damPage .dam-wrap { max-width:none; margin:0 auto; padding:1.4em 3% 4em }
+#damPage .dam-flex { display:flex; gap:.7em; flex-wrap:wrap; align-items:center; justify-content:space-between }
+#damPage h1, #damPage h2, #damPage h3 { margin:0; font-weight:550; letter-spacing:-.02em }
+#damPage h1 { font-size:1.6em }
+#damPage h2 { font-size:1.22em }
+#damPage h3 { font-size:1.02em }
+#damPage button, #damPage select, #damPage input { font:inherit; cursor:pointer }
+#damPage button, #damPage select { color:#f9fbff; border:1px solid var(--line); background:#292e35; border-radius:.42em; padding:.55em .95em; font-size:.9em }
+#damPage button:disabled { opacity:.4; cursor:default }
+#damPage button:hover:not(:disabled), #damPage select:hover { filter:brightness(1.24) }
+#damPage :focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+#damPage select { padding-right:.65em }
+#damPage .dam-blue { background:#086ea9; border-color:#228fc7 }
+#damPage .dam-danger { background:transparent; color:#ffa7a4; border-color:#ed888860 }
+#damPage label { display:inline-flex; gap:.55em; align-items:center }
+#damPage input[type=checkbox] { width:1.12em; height:1.12em; accent-color:#17a9ed; margin:0 }
+#damPage .dam-tabs { display:flex; gap:1.6em; margin:1em 0 1.25em; border-bottom:1px solid var(--line) }
+#damPage .dam-tabs button { background:none; border:0; border-bottom:3px solid transparent; padding:.85em .2em; border-radius:0; color:var(--muted); font-weight:600; font-size:1em }
+#damPage .dam-tabs [aria-pressed=true] { color:var(--accent); border-color:currentColor }
+#damPage .dam-box { background:#181c21; border:1px solid var(--line); border-radius:.85em; overflow:hidden }
+#damPage .dam-pad { padding:1.2em 1.35em }
+#damPage .dam-scroll { overflow:auto }
+#damPage table { width:100%; text-align:left; border-collapse:collapse; font-size:.94em; font-variant-numeric:tabular-nums }
+#damPage th, #damPage td { padding:1em .95em; border-top:1px solid var(--line); max-width:24em; overflow-wrap:anywhere }
+#damPage th { background:#22272e; font-weight:550; color:#c5d0db; white-space:nowrap; font-size:.95em }
+#damPage tr:hover td { background:#ffffff05 }
+#damPage .dam-nowrap { white-space:nowrap }
+#damPage .dam-number { text-align:right; white-space:nowrap }
+#damPage .dam-link { border:none; background:none; color:var(--accent); padding:0; text-align:left; font-size:inherit; line-height:1.45; overflow-wrap:anywhere }
+#damPage .dam-link:hover { text-decoration:underline }
+#damPage .dam-name { font-weight:600; color:#a1a8b0 }
+#damPage .dam-name::before { content:''; display:inline-block; height:.5em; width:.5em; border-radius:100%; background:#76808c; margin-right:.65em; vertical-align:.1em }
+#damPage .dam-live { color:white }
+#damPage .dam-live::before { background:#50d8ad }
+#damPage small, #damPage .dam-note { color:var(--muted); font-size:.86em; line-height:1.5 }
+#damPage small { display:block; margin-top:.25em }
+#damPage .dam-off { opacity:.55; filter:grayscale(1) }
+#damPage .dam-below { margin:1.15em 0 }
+#damPage #damStatus:not(:empty) { padding:0 0 1em; color:#f1ca85 }
+#damPage #damChoices { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(19em,100%),1fr)); gap:1em; margin:1.2em 0 }
+#damPage #damChoices label { align-items:start }
+#damPage #damOrder { padding-left:1.6em; max-width:36em }
+#damPage #damOrder li { border-bottom:1px solid var(--line); padding:.55em .25em }
+#damPage #damOrder button { margin-left:.45em; padding:.25em .7em }
+#damPage dialog, #damPage #damDetail { color:#f2f5fd; background:#222831; border:1px solid #48515e; border-radius:.85em; padding:1.15em; box-sizing:border-box; max-width:calc(100vw - 2em); width:31em; max-height:70vh; overflow:auto; box-shadow:0 10px 50px #0009; overflow-wrap:anywhere }
+#damPage #damDetail { position:fixed; z-index:10000; font-size:.95em; right:auto; bottom:auto }
+#damPage #damDetail.dam-ips { width:max-content; max-width:min(26em,92vw) }
+#damPage #damDetail .dam-event { border-top:1px solid var(--line); padding-top:.8em; margin-top:.8em }
+#damPage dialog::backdrop { background:#000a }
+#damPage dialog input { box-sizing:border-box; width:100%; margin-bottom:1em; padding:.6em; color:white; background:#12161a; border:1px solid var(--line); cursor:text }
+#damPage .dam-close { background:none; padding:.1em .6em; font-size:1.1em }
+@media(max-width:650px) {
+ #damPage .dam-pad { padding:1em .75em }
+ #damPage th, #damPage td { padding:.9em .65em; max-width:13em }
+ #damPage table { font-size:.86em }
+ #damPage th { white-space:normal }
+}
+</style>
+<div data-role="content"><div class="content-primary dam-wrap">
+  <div class="dam-flex">
+    <h1>Device Activity Monitor</h1>
+    <label><input type="checkbox" id="damEnabled" disabled>Enable monitoring</label>
+  </div>
+  <div class="dam-tabs">
+    <button id="damDevices" aria-pressed="true">Devices</button>
+    <button id="damSettings" aria-pressed="false" disabled>Settings</button>
+  </div>
+  <div role="status" id="damStatus"></div>
+  <section id="damOverview">
+    <div id="damPanel" class="dam-box">
+      <div class="dam-flex dam-pad">
+        <div><h2 id="damHeading">Today's Devices</h2><small id="damStats">Loading activity…</small></div>
+        <label>Days
+          <select class="dam-blue" id="damRange">
+            <option value="1">1 day</option><option value="3">3 days</option><option value="7">7 days</option>
+            <option value="1m">1 month</option><option value="3m">3 months</option><option value="6m">6 months</option>
+            <option value="1y">1 year</option><option value="all">All time</option>
+          </select>
+        </label>
+      </div>
+      <div class="dam-scroll"><table aria-labelledby="damHeading">
+        <thead><tr id="damHead"></tr></thead><tbody id="damBody"></tbody>
+      </table></div>
+      <div class="dam-note dam-pad">Select a device for its IP history or an activity for media details. Totals include media and other signed-in HTTP responses. Server buffering can send data ahead of playback.</div>
+    </div>
+    <div class="dam-flex dam-below">
+      <div class="dam-flex"><button id="damExport">Export selected days · CSV</button><button id="damExportAll">Export all · CSV</button></div>
+      <button id="damClear" class="dam-danger">Clear cache</button>
+    </div>
+  </section>
+  <section class="dam-box dam-pad" id="damOptions" hidden>
+    <label>Maximum columns <select id="damLimit"></select></label>
+    <p class="dam-note">The four main columns always appear. Raise the limit to display optional columns in the order below. Speed tests and snapshots run when checked, even if their columns are hidden.</p>
+    <h2>Optional columns</h2>
+    <div id="damChoices"></div>
+    <h2>Column order</h2>
+    <ol id="damOrder"></ol>
+    <div class="dam-flex"><button class="dam-blue" id="damSave">Save settings</button><button id="damCancel">Cancel</button></div>
+  </section>
+  <div id="damDetail" role="region" aria-label="Device details" hidden></div>
+  <dialog id="damConfirm">
+    <h2>Clear all device activity?</h2>
+    <p>This permanently deletes saved traffic, IP addresses, playback history, test results and snapshots for every date. Your settings will stay the same.</p>
+    <div class="dam-flex"><button id="damKeep">Cancel</button><button class="dam-danger" id="damErase">Delete all activity</button></div>
+  </dialog>
+  <dialog id="damInstall">
+    <h2>Install Jellyfin Resource Monitor</h2>
+    <p>Snapshots need Resource Monitor on this Jellyfin server. Copy the link and paste it into a new repository under Dashboard → Plugins → Manage Repositories. Install Jellyfin Resource Monitor, restart Jellyfin and enable the metrics you want to capture.</p>
+    <input readonly id="damManifest" aria-label="Resource Monitor repository URL" value="https://raw.githubusercontent.com/RI-Rafi/jellyfin_resources_monitor/main/manifest.json">
+    <div class="dam-flex"><button class="dam-blue" id="damCopy">Copy link</button><button id="damClose">Close</button></div>
+  </dialog>
+</div></div>
+<script>
+(() => {
+  const page = document.getElementById('damPage');
+  const $ = name => page.querySelector('#dam' + name);
+  const plugin = '713cad80-199f-4823-b7c7-1cd575499cc4';
+  const url = (name, params = {}) => ApiClient.getUrl('DeviceActivityMonitor/' + name, params);
+  const columns = {
+    device: ['Device Name'], activity: ['Activity'], last: ['Last Request'], total: ['Total Data Sent'],
+    ip: ['Device IP', 'ShowIp', 'Most recent address in the period.'],
+    active: ['Active from – to', 'ShowActive', 'First and last recorded activity.'],
+    speed: ['Average speed', 'ShowSpeed', 'One uncached 1 MB test per playback start in Jellyfin Web. Reload players after changing this setting.'],
+    snapshot: ['Resource snapshot', 'ShowSnapshot', 'Capture enabled Resource Monitor metrics at playback start.'],
+    media: ['Media sent', 'ShowMedia', 'Stream, segment and download bytes.'],
+    other: ['Other data', 'ShowOther', 'API responses, artwork and speed tests.'],
+    user: ['Users', 'ShowUser', 'Accounts seen on the device.'],
+    client: ['Clients', 'ShowClient', 'Jellyfin applications used.']
+  };
+  const keys = Object.keys(columns);
+  const range = $('Range'), detail = $('Detail');
+  let pinned = false, dismiss;
+  let config, report, order, epoch = 0, active = false, fetching = false, clock, poll, hover, anchor, offset = 0;
+  const node = (tag, text, css = '') => {
+    const element = document.createElement(tag);
+    if (text != null) element.textContent = text;
+    if (css) element.className = css;
+    return element;
+  };
+  const status = message => { $('Status').textContent = message; };
+  const mb = bytes => (bytes / 1e6).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: bytes < 10000 ? 6 : 2 }) + ' MB';
+  const speed = value => value == null ? '—' : value.toFixed(2) + ' Mbps';
+  const time = at => new Date(at).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+  const stamp = at => range.value === '1' ? time(at) : new Date(at).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+  const readings = value => {
+    if (!value) return '—';
+    const labels = {'cpu.system':'CPU','cpu.temperature':'CPU temp','memory.percent':'RAM','memory.used':'Used','memory.total':'Total',
+      'network.download':'Download','network.upload':'Upload','disk.read':'Disk read','gpu.utilization':'GPU',
+      'gpu.integrated.utilization':'iGPU','gpu.integrated.3d':'iGPU 3D','gpu.integrated.decoder':'Decode','gpu.integrated.encoder':'Encode'};
+    try { return Object.entries(JSON.parse(value)).map(([k,v]) => (labels[k] || k) + ' ' + v).join(' · '); }
+    catch { return '—'; }
+  };
+  function selection(settings, sequence) {
+    const extras = sequence.filter(k => columns[k][1] && settings[columns[k][1]]).slice(0, Math.max(0, settings.MaxColumns - 4));
+    return sequence.filter(k => !columns[k][1] || extras.includes(k));
+  }
+  const sequence = settings => [...new Set(['device', ...settings.ColumnOrder.split(','), ...keys])].filter(k => keys.includes(k));
+  function tick() {
+    if (document.hidden || $('Overview').hidden) return;
+    for (const cell of page.querySelectorAll('[data-request]')) {
+      cell.textContent = Math.max(0, Math.floor((Date.now() + offset - Number(cell.dataset.request)) / 1000)).toLocaleString() + 's ago';
+    }
+  }
+  function closeDetail() {
+    clearTimeout(hover);
+    clearTimeout(dismiss);
+    pinned = false;
+    detail.hidden = true;
+    anchor = null;
+  }
+  function leave() {
+    clearTimeout(hover);
+    if (!pinned) dismiss = setTimeout(closeDetail, 350);
+  }
+  detail.onmouseenter = () => clearTimeout(dismiss);
+  detail.onmouseleave = leave;
+  detail.onpointerdown = () => { pinned = true; };
+  function position() {
+    if (!anchor) return;
+    const rect = anchor.getBoundingClientRect(), box = detail.getBoundingClientRect();
+    const x = Math.max(8, Math.min(rect.left, innerWidth - box.width - 12));
+    const y = rect.bottom + box.height + 8 < innerHeight ? rect.bottom + 5 : Math.max(8, rect.top - box.height - 5);
+    detail.style.left = x + 'px';
+    detail.style.top = y + 'px';
+  }
+  function outside(event) {
+    if (!detail.contains(event.target) && !anchor?.contains(event.target)) closeDetail();
+  }
+  function escape(event) { if (event.key === 'Escape') closeDetail(); }
+  async function showDetail(button, device, ips, pin = false) {
+    clearTimeout(hover);
+    clearTimeout(dismiss);
+    pinned = pin;
+    if (anchor === button) return;
+    anchor = button;
+    const head = node('div', null, 'dam-flex'), close = node('button', '×', 'dam-close');
+    close.setAttribute('aria-label', 'Close details');
+    close.onclick = closeDetail;
+    head.append(node('h3', ips ? 'IP addresses' : device.Name), close);
+    detail.classList.toggle('dam-ips', ips);
+    detail.replaceChildren(head);
+    detail.hidden = false;
+    detail.scrollTop = 0;
+    if (ips) {
+      const list = node('div', 'Loading addresses…');
+      detail.append(list);
+      position();
+      try {
+        const addresses = await ApiClient.getJSON(url('Addresses', {deviceId:device.Id}));
+        if (anchor !== button) return;
+        list.replaceChildren();
+        for (const ip of addresses.length ? addresses : ['No address recorded']) list.append(node('div', ip, 'dam-event'));
+      } catch { list.textContent = 'Unable to load addresses.'; }
+      position();
+      return;
+    }
+    const message = node('small', 'Loading history…');
+    detail.append(message);
+    position();
+    try {
+      const history = await ApiClient.getJSON(url('Report', {range:range.value, deviceId:device.Id}));
+      if (anchor !== button) return;
+      message.textContent = history.length ? 'Media sent by title and server date' : 'No media recorded in this period.';
+      for (const row of history) {
+        const entry = node('div', null, 'dam-event');
+        const days = Math.round((Date.parse(report.Today) - Date.parse(row.Day)) / 86400000);
+        const date = days === 0 ? 'Today' : days === 1 ? '1 day ago' : days + ' days ago';
+        const amount = node('strong', mb(row.Bytes), 'dam-number');
+        amount.title = row.Bytes.toLocaleString() + ' bytes';
+        const line = node('div', null, 'dam-flex');
+        line.append(node('span', row.Title || 'Unknown title'), amount);
+        entry.append(line, node('small', row.Day + ' · ' + date + ' · ' + time(row.At)));
+        for (const play of row.Plays) {
+          const metrics = [time(play.At) + ' play start'];
+          if (play.Speed != null) metrics.push(speed(play.Speed));
+          if (play.Snapshot) metrics.push(readings(play.Snapshot));
+          entry.append(node('small', metrics.join(' · ')));
+        }
+        detail.append(entry);
+      }
+      position();
+    } catch { message.textContent = 'Unable to load history.'; }
+  }
+  function render() {
+    const devices = report.Devices;
+    const shown = selection(config, sequence(config));
+    $('Panel').classList.toggle('dam-off', !report.Enabled);
+    $('Enabled').checked = report.Enabled;
+    $('Heading').textContent = range.value === '1' ? "Today's Devices" : 'Devices · ' + range.selectedOptions[0].text;
+    $('Stats').textContent = (report.Enabled ? '' : 'Monitoring paused · ') + devices.length + (devices.length === 1 ? ' device' : ' devices') +
+      ' · ' + devices.filter(d => d.Connected).length + ' active now · ' + mb(devices.reduce((sum, d) => sum + d.Total, 0)) + ' sent';
+    const numeric = k => ['last','total','media','other','speed'].includes(k);
+    $('Head').replaceChildren(...shown.map(k => node('th', columns[k][0], numeric(k) ? 'dam-number' : '')));
+    const body = $('Body');
+    body.replaceChildren();
+    if (!devices.length) {
+      const empty = node('td', report.Enabled ? 'No activity recorded for these days.' : 'Enable monitoring to start recording device activity.');
+      empty.colSpan = shown.length;
+      body.insertRow().append(empty);
+    }
+    for (const d of devices) {
+      const row = body.insertRow();
+      for (const k of shown) {
+        const cell = row.insertCell();
+        if (numeric(k)) cell.className = 'dam-number';
+        if (k === 'ip' || k === 'active') cell.className = 'dam-nowrap';
+        if (k === 'device' || k === 'activity') {
+          const name = k === 'device';
+          const label = name ? (d.Name || d.Clients[0] || 'Unnamed device') : (d.Playing || (d.Recent ? 'Last · ' + d.Recent : 'No playback'));
+          const button = node('button', label, 'dam-link' + (name ? ' dam-name' + (d.Connected ? ' dam-live' : '') : ''));
+          button.onclick = () => showDetail(button, d, name, true);
+          button.onmouseenter = () => {
+            if (pinned) return;
+            clearTimeout(dismiss);
+            clearTimeout(hover);
+            hover = setTimeout(() => showDetail(button, d, name), 260);
+          };
+          button.onmouseleave = leave;
+          cell.append(button);
+        } else if (k === 'last' && d.LastRequest) {
+          cell.dataset.request = d.LastRequest;
+          cell.title = new Date(d.LastRequest).toLocaleString();
+        } else if (['total','media','other'].includes(k)) {
+          const bytes = d[{total:'Total', media:'Media', other:'Other'}[k]];
+          cell.textContent = mb(bytes);
+          cell.title = bytes.toLocaleString() + ' bytes';
+        } else {
+          cell.textContent = ({
+            ip: d.Ips[0], active: stamp(d.First) + ' – ' + stamp(d.Last), speed: speed(d.Speed),
+            snapshot: readings(d.Snapshot), user: d.Users.join(', '), client: d.Clients.join(', ')
+          })[k] || '—';
+        }
+      }
+    }
+    tick();
+  }
+  async function refresh(force = false) {
+    if (!active || !config || !force && (fetching || document.hidden || $('Overview').hidden || !detail.hidden || report?.Enabled === false)) return;
+    const id = ++epoch;
+    fetching = true;
+    try {
+      const result = await ApiClient.getJSON(url('Report', {range:range.value}));
+      if (id !== epoch) return;
+      report = result;
+      offset = result.Now - Date.now();
+      render();
+      if ($('Status').textContent.startsWith('Could not load activity')) status('');
+    } catch { if (id === epoch) status('Could not load activity. Check the Jellyfin logs.'); }
+    finally { if (id === epoch) fetching = false; }
+  }
+  const optional = keys.filter(k => columns[k][1]);
+  const choices = {};
+  for (let n = 4; n <= keys.length; n++) $('Limit').add(new Option(n, n));
+  for (const key of optional) {
+    const [name, field, description] = columns[key];
+    const input = node('input'), label = node('label'), text = node('span', 'Show ' + name);
+    input.type = 'checkbox';
+    choices[field] = input;
+    input.onchange = () => {
+      if (input.checked && key === 'snapshot' && report && !report.HasResourceMonitor) {
+        input.checked = false;
+        $('Install').showModal();
+      }
+      drawOrder();
+    };
+    text.append(node('small', description));
+    label.append(input, text);
+    $('Choices').append(label);
+  }
+  function draft() {
+    const result = {...config, MaxColumns:Number($('Limit').value), ColumnOrder:order.join(',')};
+    for (const [key, input] of Object.entries(choices)) result[key] = input.checked;
+    return result;
+  }
+  function drawOrder() {
+    const visible = selection(draft(), order);
+    $('Order').replaceChildren();
+    order.forEach((k,i) => {
+      const row = node('li'), line = node('div', null, 'dam-flex'), controls = node('span');
+      line.append(node('span', columns[k][0] + (visible.includes(k) ? '' : ' · hidden')));
+      if (i === 0) controls.append(node('small', 'Fixed'));
+      else for (const shift of [-1, 1]) {
+        const button = node('button', shift < 0 ? '↑' : '↓');
+        button.disabled = i + shift < 1 || i + shift >= order.length;
+        button.setAttribute('aria-label', 'Move ' + columns[k][0] + (shift < 0 ? ' up' : ' down'));
+        button.onclick = () => {
+          [order[i], order[i+shift]] = [order[i+shift], order[i]];
+          drawOrder();
+        };
+        controls.append(button);
+      }
+      line.append(controls);
+      row.append(line);
+      $('Order').append(row);
+    });
+  }
+  function tab(settings) {
+    closeDetail();
+    $('Overview').hidden = settings;
+    $('Options').hidden = !settings;
+    $('Devices').setAttribute('aria-pressed', !settings);
+    $('Settings').setAttribute('aria-pressed', settings);
+    if (!settings) return;
+    $('Limit').value = config.MaxColumns;
+    order = sequence(config);
+    for (const [key, input] of Object.entries(choices)) input.checked = config[key];
+    drawOrder();
+    if (config.ShowSnapshot && report && !report.HasResourceMonitor) $('Install').showModal();
+  }
+  async function save(settings, goBack) {
+    $('Save').disabled = $('Enabled').disabled = true;
+    try {
+      await ApiClient.updatePluginConfiguration(plugin, settings);
+      config = settings;
+      status(goBack ? 'Settings saved.' : '');
+      if (goBack) tab(false);
+      await refresh(true);
+    } catch {
+      $('Enabled').checked = config.Enabled;
+      status('Could not save settings.');
+    } finally { $('Save').disabled = $('Enabled').disabled = false; }
+  }
+  async function request(name, params, method) {
+    const headers = {};
+    ApiClient.setRequestHeaders(headers);
+    const response = await fetch(url(name, params), {method, headers, cache:'no-store', redirect:'error'});
+    if (!response.ok) throw new Error('Request failed');
+    return response;
+  }
+  async function download(value, button) {
+    button.disabled = true;
+    try {
+      const response = await request('Export', {range:value}, 'GET');
+      const link = node('a');
+      link.href = URL.createObjectURL(await response.blob());
+      link.download = 'device-activity-' + (report?.Today || '') + '-' + value + '.csv';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    } catch { status('Could not download the CSV.'); }
+    finally { button.disabled = false; }
+  }
+  $('Enabled').onchange = () => save({...config, Enabled:$('Enabled').checked}, false);
+  $('Devices').onclick = $('Cancel').onclick = () => { tab(false); refresh(true); };
+  $('Settings').onclick = () => tab(true);
+  $('Limit').onchange = drawOrder;
+  $('Save').onclick = () => save(draft(), true);
+  $('Export').onclick = () => download(range.value, $('Export'));
+  $('ExportAll').onclick = () => download('all', $('ExportAll'));
+  $('Clear').onclick = () => $('Confirm').showModal();
+  $('Keep').onclick = () => $('Confirm').close();
+  $('Erase').onclick = async () => {
+    $('Confirm').close();
+    try {
+      await request('Clear', {}, 'POST');
+      status('Saved activity cleared.');
+      await refresh(true);
+    } catch { status('Could not clear activity.'); }
+  };
+  $('Close').onclick = () => $('Install').close();
+  $('Copy').onclick = async () => {
+    const field = $('Manifest');
+    field.select();
+    try { await navigator.clipboard.writeText(field.value); $('Copy').textContent = 'Copied'; }
+    catch { $('Copy').textContent = document.execCommand('copy') ? 'Copied' : 'Select and copy the link'; }
+  };
+  range.onchange = () => { closeDetail(); refresh(true); };
+  function hide() {
+    active = fetching = false;
+    epoch++;
+    clearInterval(clock);
+    clearInterval(poll);
+    closeDetail();
+    document.removeEventListener('pointerdown', outside, true);
+    document.removeEventListener('keydown', escape);
+    window.removeEventListener('resize', position);
+  }
+  page.addEventListener('pagehide', hide);
+  page.addEventListener('pageshow', async () => {
+    hide();
+    const id = epoch;
+    active = true;
+    range.value = '1';
+    config = report = null;
+    $('Head').replaceChildren();
+    $('Body').replaceChildren();
+    $('Stats').textContent = 'Loading activity…';
+    status('');
+    tab(false);
+    $('Enabled').disabled = $('Settings').disabled = true;
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('keydown', escape);
+    window.addEventListener('resize', position);
+    try {
+      const settings = await ApiClient.getPluginConfiguration(plugin);
+      if (id !== epoch) return;
+      config = settings;
+      await refresh(true);
+      if (!active || config !== settings) return;
+      $('Enabled').disabled = $('Settings').disabled = false;
+      clock = setInterval(tick, 1000);
+      poll = setInterval(refresh, 12000);
+    } catch { status('Unable to read settings. Sign in with an administrator account.'); }
+  });
+})();
+</script>
+</div>
+</body>
+</html>
