@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/RI-Rafi/jellyfin_device_activity_monitor/main/assets/device-activity-monitor.png",
     "versions": [
       {
+        "version": "1.0.0.2",
+        "changelog": "Add estimated Connection Type, automatic column sizing with a saved manual limit, and whole minutes for requests at least a minute old.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/RI-Rafi/jellyfin_device_activity_monitor/main/packages/Jellyfin.Plugin.DeviceActivityMonitor_1.0.0.2.zip",
+        "checksum": "76f428336619b43afa835cae5eaabe5c",
+        "timestamp": "2026-12-15T15:02:29Z"
+      },
+      {
         "version": "1.0.0.1",
         "targetAbi": "12.4.0.0",
         "sourceUrl": "https://raw.githubusercontent.com/RI-Rafi/jellyfin_device_activity_monitor/main/packages/Jellyfin.Plugin.DeviceActivityMonitor_1.0.0.1.zip",

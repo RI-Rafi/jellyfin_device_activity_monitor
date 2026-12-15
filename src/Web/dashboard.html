@@ -97,8 +97,11 @@
     </div>
   </section>
   <section class="dam-box dam-pad" id="damOptions" hidden>
-    <label>Maximum columns <select id="damLimit"></select></label>
-    <p class="dam-note">The four main columns always appear. Raise the limit to display optional columns in the order below. Speed tests and snapshots run when checked, even if their columns are hidden.</p>
+    <div class="dam-flex" style="justify-content:flex-start;gap:1.5em">
+      <label>Maximum columns <select id="damLimit"></select></label>
+      <label><input type="checkbox" id="damAuto">Auto-expand</label>
+    </div>
+    <p class="dam-note">The four main columns always appear. Checking a column raises the limit when needed. Choose a number to keep a fixed limit. Speed tests and snapshots run when checked, even if their columns are hidden.</p>
     <h2>Optional columns</h2>
     <div id="damChoices"></div>
     <h2>Column order</h2>
@@ -127,6 +130,7 @@
   const columns = {
     device: ['Device Name'], activity: ['Activity'], last: ['Last Request'], total: ['Total Data Sent'],
     ip: ['Device IP', 'ShowIp', 'Most recent address in the period.'],
+    connection: ['Connection Type', 'ShowConnectionType', 'Estimates Local Network, Tailscale or Direct from the latest IP. Proxies may hide the original address.'],
     active: ['Active from – to', 'ShowActive', 'First and last recorded activity.'],
     speed: ['Average speed', 'ShowSpeed', 'One uncached 1 MB test per playback start in Jellyfin Web. Reload players after changing this setting.'],
     snapshot: ['Resource snapshot', 'ShowSnapshot', 'Capture enabled Resource Monitor metrics at playback start.'],
@@ -166,7 +170,8 @@
   function tick() {
     if (document.hidden || $('Overview').hidden) return;
     for (const cell of page.querySelectorAll('[data-request]')) {
-      cell.textContent = Math.max(0, Math.floor((Date.now() + offset - Number(cell.dataset.request)) / 1000)).toLocaleString() + 's ago';
+      const seconds = Math.max(0, Math.floor((Date.now() + offset - Number(cell.dataset.request)) / 1000));
+      cell.textContent = seconds < 60 ? seconds + 's ago' : Math.floor(seconds / 60).toLocaleString() + ' min ago';
     }
   }
   function closeDetail() {
@@ -285,6 +290,9 @@
           };
           button.onmouseleave = leave;
           cell.append(button);
+        } else if (k === 'connection') {
+          cell.textContent = d.ConnectionType || 'Unknown';
+          cell.title = d.Ips[0] ? 'Estimated from ' + d.Ips[0] : 'No address recorded';
         } else if (k === 'last' && d.LastRequest) {
           cell.dataset.request = d.LastRequest;
           cell.title = new Date(d.LastRequest).toLocaleString();
@@ -329,14 +337,20 @@
         input.checked = false;
         $('Install').showModal();
       }
+      if (input.checked) expandLimit();
       drawOrder();
     };
     text.append(node('small', description));
     label.append(input, text);
     $('Choices').append(label);
   }
+  function expandLimit() {
+    if (!$('Auto').checked) return;
+    const required = 4 + Object.values(choices).filter(input => input.checked).length;
+    $('Limit').value = Math.max(Number($('Limit').value), required);
+  }
   function draft() {
-    const result = {...config, MaxColumns:Number($('Limit').value), ColumnOrder:order.join(',')};
+    const result = {...config, MaxColumns:Number($('Limit').value), AutoExpandColumns:$('Auto').checked, ColumnOrder:order.join(',')};
     for (const [key, input] of Object.entries(choices)) result[key] = input.checked;
     return result;
   }
@@ -370,6 +384,7 @@
     $('Settings').setAttribute('aria-pressed', settings);
     if (!settings) return;
     $('Limit').value = config.MaxColumns;
+    $('Auto').checked = config.AutoExpandColumns !== false;
     order = sequence(config);
     for (const [key, input] of Object.entries(choices)) input.checked = config[key];
     drawOrder();
@@ -410,7 +425,8 @@
   $('Enabled').onchange = () => save({...config, Enabled:$('Enabled').checked}, false);
   $('Devices').onclick = $('Cancel').onclick = () => { tab(false); refresh(true); };
   $('Settings').onclick = () => tab(true);
-  $('Limit').onchange = drawOrder;
+  $('Limit').onchange = () => { $('Auto').checked = false; drawOrder(); };
+  $('Auto').onchange = () => { expandLimit(); drawOrder(); };
   $('Save').onclick = () => save(draft(), true);
   $('Export').onclick = () => download(range.value, $('Export'));
   $('ExportAll').onclick = () => download('all', $('ExportAll'));

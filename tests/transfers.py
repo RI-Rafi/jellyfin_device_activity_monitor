@@ -201,6 +201,7 @@ def exercise(work, a, b):
         assert count == SIZE
     b.check_bytes(SIZE)
     assert len(b.call(API + "Report")["Devices"]) == 2
+    assert b.row()["ConnectionType"] == "Local Network"
     assert "127.0.0.1" in b.call(API + "Addresses?deviceId=alpha")
     text = b.open(API + "Export?range=all").read().decode("utf-8-sig")
     rows = list(csv.DictReader(io.StringIO(text)))
@@ -231,10 +232,30 @@ def run(work):
     with server(work):
         exercise(work, a, b)
     yesterday = (date.today() - timedelta(days=1)).isoformat()
+    addresses = {
+        "100.63.255.255": "Direct", "100.64.0.0": "Tailscale",
+        "100.127.255.255": "Tailscale", "100.128.0.0": "Direct",
+        "::ffff:100.72.1.2": "Tailscale", "[fd7a:115c:a1e0::4]:1234": "Tailscale",
+        "fd7a:115c:a1e1::4": "Local Network", "fe80::1": "Local Network",
+        "192.168.1.2:1234": "Local Network", "10.10.1.1": "Local Network",
+        "172.31.0.1": "Local Network", "172.32.0.1": "Direct",
+        "2001:db8::1": "Direct", "": "Unknown", "invalid": "Unknown",
+    }
     with sqlite3.connect(work / "data/data/device-activity-monitor.db") as database:
         database.execute("UPDATE activity SET day=? WHERE device='alpha'", (yesterday,))
+        for i, ip in enumerate(addresses):
+            database.execute("""
+                INSERT INTO activity(day,device,name,account,client,ip,kind,item,play,title,first,last,bytes,requested)
+                VALUES(?,?,'Example','','',?,'other','','','',1,1,0,0)
+                """, (yesterday, f"sample-{i}", ip))
     with server(work):
         b.login()
+        devices = {row["Id"]: row["ConnectionType"] for row in b.call(API + "Report?range=3")["Devices"]}
+        export = b.open(API + "Export?range=3").read().decode("utf-8-sig")
+        exported = {r["Device ID"]: r["Connection Type"] for r in csv.DictReader(io.StringIO(export))}
+        for i, expected in enumerate(addresses.values()):
+            assert devices[f"sample-{i}"] == exported[f"sample-{i}"] == expected
+        print("IPv4, IPv6, mapped addresses, missing IPs and CSV classifications passed")
         b.check_bytes(SIZE)
         assert not b.call(API + "Report?deviceId=alpha")
         assert len(b.call(API + "Report?range=3&deviceId=alpha")) == 2

@@ -19,6 +19,7 @@ internal sealed class DeviceSummary(string id)
     public HashSet<string> Users { get; } = new();
     public HashSet<string> Clients { get; } = new();
     public IEnumerable<string> Ips => _ips.OrderByDescending(pair => pair.Value).Select(pair => pair.Key);
+    public string ConnectionType => ConnectionClassifier.Classify(Ips.FirstOrDefault());
     public long First { get; private set; } = long.MaxValue;
     public long Last { get; private set; }
     public long LastRequest { get; private set; }

@@ -128,7 +128,7 @@ public sealed class ActivityController(IServiceProvider provider, ISessionManage
         Response.Headers.CacheControl = "no-store";
         Response.Headers.ContentDisposition = $"attachment; filename=\"activity-{period.First}-{period.Last}.csv\"";
         await using var output = new StreamWriter(Response.Body, new UTF8Encoding(true), 16384, leaveOpen: true);
-        await output.WriteLineAsync("Day,Device ID,Device name,User,Client,IP,Type,Item ID,Title,First UTC,Last UTC,Last media request UTC,Bytes,MB,Speed Mbps,Snapshot");
+        await output.WriteLineAsync("Day,Device ID,Device name,User,Client,IP,Type,Item ID,Title,First UTC,Last UTC,Last media request UTC,Bytes,MB,Speed Mbps,Snapshot,Connection Type");
         foreach (var row in _store.Read(period.First, period.Last))
         {
             HttpContext.RequestAborted.ThrowIfCancellationRequested();
@@ -138,7 +138,8 @@ public sealed class ActivityController(IServiceProvider provider, ISessionManage
             await output.WriteLineAsync(string.Join(",", key.Day, Cell(device.Id), Cell(device.Name), Cell(device.User),
                 Cell(device.Client), Cell(device.Ip), key.Kind, key.Item, Cell(data.Title), Time(data.First), Time(data.Last),
                 Time(data.LastRequest), data.Bytes, (data.Bytes / 1_000_000m).ToString(CultureInfo.InvariantCulture),
-                data.Speed?.ToString("F3", CultureInfo.InvariantCulture), Cell(data.Snapshot ?? "")));
+                data.Speed?.ToString("F3", CultureInfo.InvariantCulture), Cell(data.Snapshot ?? ""),
+                ConnectionClassifier.Classify(device.Ip)));
         }
     }
 

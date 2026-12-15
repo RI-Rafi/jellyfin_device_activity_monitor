@@ -20,24 +20,27 @@ Install on the server once. Phones, TVs and browsers can all appear in the repor
 
 ## Read the dashboard
 
-**Today's Devices** uses the server's calendar day. **Days** selects 1, 3 or 7 days, 1, 3 or 6 months, 1 year or all time. Each period ends today. The page refreshes about every 12 seconds while visible. Last Request counts seconds between refreshes.
+**Today's Devices** uses the server's calendar day. **Days** selects 1, 3 or 7 days, 1, 3 or 6 months, 1 year or all time. Each period ends today. The page refreshes about every 12 seconds while visible. Last Request updates every second.
 
 | Main column | What it shows |
 | --- | --- |
 | Device Name | White with a green dot for an active Jellyfin session or player, grey for an inactive device. Hover or select the name for every recorded IP address. |
 | Activity | Current or paused playback, or the last title if idle. Hover or select it to see titles, server dates, days ago, MB per title and individual playback starts for the selected period. |
-| Last Request | Seconds since the most recent request that returned media bytes. One long-running request can keep sending data as this number grows. |
+| Last Request | Time since the latest request that returned media bytes. It shows seconds below one minute and whole minutes from 60 seconds onward. Hover for the exact time. One long-running request can keep sending data as this number grows. |
 | Total Data Sent | Media plus other attributable HTTP response bodies for the selected days, in decimal MB. Hover over an amount to see the byte count. |
 
 Devices are grouped by the ID reported to Jellyfin. Two devices with the same name can have separate rows. Clearing a browser profile or reinstalling an app can create a new device ID. Session state follows Jellyfin, so a disconnected player can remain bright until Jellyfin expires its session. Behind a proxy, addresses reflect what Jellyfin sees.
 
 ## Settings
 
-Choose a **Maximum columns** value from 4 to 12, check optional columns and use the arrows to change the order. Device Name stays first. The four main columns are always visible. Other checked columns fill the remaining spaces in order. **Save settings** applies changes. If the table becomes wider than the screen, scroll horizontally.
+**Auto-expand** is on by default. Checking another column raises **Maximum columns** when more room is needed. To set a fixed limit, choose a number from 4 to 13 and select **Save settings**. That turns off Auto-expand and keeps your limit when you check more columns. Turn Auto-expand back on to fit all checked columns.
+
+Use the arrows to change the order. Device Name stays first. The four main columns are always visible. Other checked columns fill the remaining spaces in order. **Save settings** applies changes. If the table becomes wider than the screen, scroll horizontally.
 
 | Optional column | What it shows |
 | --- | --- |
 | Device IP | Latest address in the selected period |
+| Connection Type | Estimated network for the latest recorded address in the period, even if the Device IP column is hidden |
 | Active from – to | First and last observed activity, displayed in the browser's local time |
 | Average speed | Mean of successful playback-start speed tests in the period, in Mbps |
 | Resource snapshot | Most recent available server readings at playback start |
@@ -48,8 +51,28 @@ Choose a **Maximum columns** value from 4 to 12, check optional columns and use 
 
 Speed tests and resource snapshots are **off by default**. Their checkboxes also control collection, even if the column limit hides them. The other optional checkboxes control display.
 
-- **Speed tests** use a single uncached 1,000,000-byte response at the beginning of a reported play in server-hosted Jellyfin Web. Reload the web player after changing this setting. The browser times the transfer in memory and discards the payload. The result includes request latency and can underestimate fast connections. Each successful test adds 1 MB to Other data. Native players and separately hosted web clients without the script show a dash. They still contribute traffic.
-- **Resource snapshots** use the optional Jellyfin Resource Monitor plugin on the same server. Enable the metrics there first. A play captures available server metrics such as CPU, RAM, temperature, network, disk and GPU. A device's browser-only connection readings are separate. Open Activity to see individual snapshots. If Resource Monitor is missing, the settings page offers its repository link.
+### How Connection Type works
+
+The dashboard uses the most recent address Jellyfin recorded for the device in the selected period. CSV exports show the connection type for each row, so a device that changed networks can have several types. Classification runs locally without contacting the device.
+
+- **Local Network** covers private LAN, loopback and link-local addresses.
+- **Tailscale** covers addresses in [Tailscale's documented ranges](https://tailscale.com/docs/reference/reserved-ip-addresses) (`100.64.0.0/10` and `fd7a:115c:a1e0::/48`).
+- **Direct** indicates an address outside those ranges, typically a public internet connection.
+- **Unknown** means there was no usable address.
+
+These labels are estimates. Other networks can use the same shared IPv4 range. A reverse proxy or a [Tailscale subnet router](https://tailscale.com/docs/features/subnet-routers) can expose its own LAN address to Jellyfin and make remote traffic look local. The column cannot tell whether Tailscale used a peer-to-peer link or a relay.
+
+### How Average speed works
+
+Enable **Show Average speed**, save and reload the server-hosted Jellyfin Web player. At the beginning of a play, the browser requests one uncached **1 MB** payload (1,000,000 bytes) from your server. It times the request through the last byte, then discards the data in memory. Seeking or resuming the same play does not trigger another download. Each completed test adds 1 MB to **Other data**.
+
+Each result in **Mbps** equals 8 divided by the elapsed seconds. For example, a 0.1-second test gives 80 Mbps and a 0.2-second test gives 40 Mbps. If those are the only two successful tests for that device in the selected days, **Average speed** shows **60 Mbps**. Each successful test has equal weight. Click Activity to see the individual results.
+
+A dash means no successful tests in that period. Failed tests and players without the web script, including native apps, contribute no samples. The short test includes request latency, so its result can be lower than peak bandwidth. It measures the connection to Jellyfin, independently of the media bitrate.
+
+### Resource snapshots
+
+Snapshots use the optional Jellyfin Resource Monitor plugin on the same server. Enable the metrics there first. A play captures available server metrics such as CPU, RAM, temperature, network, disk and GPU. A device's browser-only connection readings are separate. Open Activity to see individual snapshots. If Resource Monitor is missing, the settings page offers its repository link.
 
 ## What the numbers measure
 

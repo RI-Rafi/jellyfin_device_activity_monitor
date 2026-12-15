@@ -13,6 +13,8 @@ public sealed class Settings : BasePluginConfiguration
 {
     public bool Enabled { get; set; } = true;
     public int MaxColumns { get; set; } = 4;
+    public bool AutoExpandColumns { get; set; } = true;
+    public bool ShowConnectionType { get; set; }
     public bool ShowIp { get; set; }
     public bool ShowActive { get; set; }
     public bool ShowSpeed { get; set; }
@@ -21,7 +23,7 @@ public sealed class Settings : BasePluginConfiguration
     public bool ShowOther { get; set; }
     public bool ShowUser { get; set; }
     public bool ShowClient { get; set; }
-    public string ColumnOrder { get; set; } = "device,activity,last,total,ip,active,speed,snapshot,media,other,user,client";
+    public string ColumnOrder { get; set; } = "device,activity,last,total,ip,connection,active,speed,snapshot,media,other,user,client";
 }
 
 public sealed class Plugin : BasePlugin<Settings>, IHasWebPages
