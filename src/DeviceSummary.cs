@@ -8,8 +8,19 @@ internal sealed class DeviceSummary(string id)
     private readonly Dictionary<string, long> _ips = new();
     private long _lastTitle;
     private long _lastSnapshot;
-    private double _speeds;
-    private int _samples;
+    private DateTime _activity;
+    private readonly TransferWindow _window = new();
+    private string? _currentIp;
+
+    // Name and IP are display groups only. Raw device IDs stay intact in storage.
+    public static string GroupId(string mode, string device, string name, string ip)
+    {
+        if (mode == "device") return device;
+        var identity = string.IsNullOrWhiteSpace(name) ? "id:" + device : "name:" + name.Trim().ToUpperInvariant();
+        return mode == "ip" ? ip.Length + ":" + ip + identity : identity;
+    }
+
+    public void AddSamples(Transfer[] samples) => _window.Merge(samples);
 
     public string Id { get; } = id;
     public string Name { get; private set; } = "";
@@ -19,14 +30,16 @@ internal sealed class DeviceSummary(string id)
     public HashSet<string> Users { get; } = new();
     public HashSet<string> Clients { get; } = new();
     public IEnumerable<string> Ips => _ips.OrderByDescending(pair => pair.Value).Select(pair => pair.Key);
-    public string ConnectionType => ConnectionClassifier.Classify(Ips.FirstOrDefault());
+    public string? CurrentIp => _currentIp ?? Ips.FirstOrDefault();
+    public string ConnectionType => ConnectionClassifier.Classify(CurrentIp);
     public long First { get; private set; } = long.MaxValue;
     public long Last { get; private set; }
     public long LastRequest { get; private set; }
     public long Total { get; private set; }
     public long Media { get; private set; }
     public long Other => Total - Media;
-    public double? Speed => _samples == 0 ? null : _speeds / _samples;
+    public double? Speed => _window.MegabytesPerSecond();
+    public int SampleCount => _window.Samples.Count;
     public string? Snapshot { get; private set; }
 
     public void Add(Record record)
@@ -47,11 +60,6 @@ internal sealed class DeviceSummary(string id)
             Recent = data.Title;
             _lastTitle = data.Last;
         }
-        if (data.Speed.HasValue)
-        {
-            _samples++;
-            _speeds += data.Speed.Value;
-        }
         if (data.Snapshot != null && data.Last > _lastSnapshot)
         {
             Snapshot = data.Snapshot;
@@ -62,8 +70,16 @@ internal sealed class DeviceSummary(string id)
     public void UpdateSession(SessionInfo session)
     {
         var playing = session.NowPlayingItem;
-        if (!string.IsNullOrEmpty(session.DeviceName)) Name = session.DeviceName;
-        Connected = playing != null || session.IsActive;
+        if (playing == null && !session.IsActive) return;
+        if (Name.Length == 0) Name = session.DeviceName ?? "";
+        Connected = true;
+        if (session.LastActivityDate >= _activity)
+        {
+            _activity = session.LastActivityDate;
+            var ip = Device.Address(session.RemoteEndPoint);
+            if (ip.Length != 0) _currentIp = ip;
+        }
+        if (playing == null || Playing.Length > 0) return;
         Playing = PlaybackMonitor.Title(playing);
         if (playing != null && session.PlayState?.IsPaused == true) Playing = "Paused · " + Playing;
     }

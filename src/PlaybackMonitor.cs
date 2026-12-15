@@ -12,7 +12,7 @@ internal sealed class PlaybackMonitor(
     ISessionManager sessions, ActivityStore store, IServiceProvider services,
     IPluginManager plugins, ILogger<PlaybackMonitor> logger) : BackgroundService
 {
-    private sealed record Start(ActivityKey Key, long At, int Generation, string Session, bool Claimed = false, bool Completed = false);
+    private sealed record Start(ActivityKey Key, long At, int Generation, string Session);
     private readonly Dictionary<string, Start> _starts = new();
     private static readonly Guid ResourceId = new("af7866df-a71e-4a60-a094-3d2f3035543b");
     private IPlugin? Resource => plugins.GetPlugin(ResourceId)?.Instance;
@@ -62,7 +62,7 @@ internal sealed class PlaybackMonitor(
         if (Plugin.Options?.Enabled != true || string.IsNullOrEmpty(session.DeviceId) || session.UserId == Guid.Empty) return;
         var generation = store.Generation;
         var device = new Device(session.DeviceId, session.DeviceName ?? "", session.UserName ?? "",
-            session.Client ?? "", session.RemoteEndPoint ?? "");
+            session.Client ?? "", Device.Address(session.RemoteEndPoint));
         var at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         store.Record(new(ActivityKey.Today, device, "other", ""), new Entry { First = at, Last = at }, generation);
     }
@@ -82,7 +82,7 @@ internal sealed class PlaybackMonitor(
         var settings = Plugin.Options;
         if (settings?.Enabled != true || string.IsNullOrEmpty(args.DeviceId)) return;
         var device = new Device(args.DeviceId, args.DeviceName ?? "", args.Session?.UserName ?? "",
-            args.ClientName ?? "", args.Session?.RemoteEndPoint ?? "");
+            args.ClientName ?? "", Device.Address(args.Session?.RemoteEndPoint));
         var item = args.Item?.Id ?? args.MediaInfo?.Id ?? Guid.Empty;
         var key = new ActivityKey(ActivityKey.Today, device, "play", item.ToString("N"), Guid.NewGuid().ToString("N"));
         var at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -98,27 +98,19 @@ internal sealed class PlaybackMonitor(
         if (settings.ShowSnapshot) _ = Task.Run(() => CaptureAsync(start));
     }
 
-    public string? Claim(string device)
+    public Device? MatchPlay(string playId, string item, string ip)
     {
         lock (_starts)
         {
-            if (!_starts.TryGetValue(device, out var start) || start.Claimed || start.Generation != store.Generation
-                || DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - start.At > 15000) return null;
-            _starts[device] = start with { Claimed = true };
-            return start.Key.Play;
-        }
-    }
-
-    public bool Finish(string device, string id, double milliseconds)
-    {
-        lock (_starts)
-        {
-            if (!_starts.TryGetValue(device, out var start) || !start.Claimed || start.Completed || start.Key.Play != id
-                || start.Generation != store.Generation || DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - start.At > 45000
-                || !double.IsFinite(milliseconds) || milliseconds is < 0.1 or > 30000) return false;
-            _starts[device] = start with { Completed = true };
-            store.Record(start.Key, new Entry { First = start.At, Last = start.At, Speed = 8000d / milliseconds }, start.Generation);
-            return true;
+            Device? found = null;
+            foreach (var start in _starts.Values)
+            {
+                if (start.Generation != store.Generation || start.Session != playId ||
+                    start.Key.Item != item || start.Key.Device.Ip != ip) continue;
+                if (found != null) return null;
+                found = start.Key.Device;
+            }
+            return found;
         }
     }
 

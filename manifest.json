@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/RI-Rafi/jellyfin_device_activity_monitor/main/assets/device-activity-monitor.png",
     "versions": [
       {
+        "version": "1.0.0.3",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/RI-Rafi/jellyfin_device_activity_monitor/main/packages/Jellyfin.Plugin.DeviceActivityMonitor_1.0.0.3.zip",
+        "checksum": "4d5339cc524ef89566763476811ca179",
+        "timestamp": "2026-12-15T16:08:21Z",
+        "changelog": "Improve separate-player media attribution, replace speed downloads with passive transfer rates, and add device grouping, sorting, column help, manual refresh and scoped clearing."
+      },
+      {
         "version": "1.0.0.2",
         "changelog": "Add estimated Connection Type, automatic column sizing with a saved manual limit, and whole minutes for requests at least a minute old.",
         "targetAbi": "12.4.0.0",

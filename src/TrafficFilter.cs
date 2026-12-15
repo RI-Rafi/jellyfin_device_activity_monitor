@@ -1,5 +1,4 @@
-using System.Text;
-using System.Text.Encodings.Web;
+using System.Diagnostics;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Builder;
@@ -16,6 +15,7 @@ internal sealed class TrafficFilter : IStartupFilter
     public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
     {
         var store = app.ApplicationServices.GetRequiredService<ActivityStore>();
+        var identities = app.ApplicationServices.GetRequiredService<MediaIdentity>();
         var library = app.ApplicationServices.GetRequiredService<ILibraryManager>();
         var titles = app.ApplicationServices.GetRequiredService<IMemoryCache>();
         var logger = app.ApplicationServices.GetRequiredService<ILogger<TrafficFilter>>();
@@ -25,23 +25,9 @@ internal sealed class TrafficFilter : IStartupFilter
             var path = request.Path.Value ?? "";
             var options = Plugin.Options;
             if (options?.Enabled != true || HttpMethods.IsHead(request.Method)
-                || request.Headers.ContainsKey("Upgrade")
-                || (path.Contains("/DeviceActivityMonitor/", StringComparison.OrdinalIgnoreCase)
-                    && !path.EndsWith("/Sample", StringComparison.OrdinalIgnoreCase)))
-            {
-                await downstream(context);
-                return;
-            }
-
-            var normalized = path.TrimEnd('/');
-            if (options.ShowSpeed && HttpMethods.IsGet(request.Method)
-                && (normalized.EndsWith("/web/index.html", StringComparison.OrdinalIgnoreCase)
-                    || normalized.EndsWith("/web", StringComparison.OrdinalIgnoreCase)))
-            {
-                await AddSpeedScript(context, downstream, normalized);
-                return;
-            }
-            if (path.Contains("/web/", StringComparison.OrdinalIgnoreCase))
+                || request.Headers.Upgrade.ToString().Equals("websocket", StringComparison.OrdinalIgnoreCase)
+                || path.Contains("/DeviceActivityMonitor/", StringComparison.OrdinalIgnoreCase)
+                || path.Contains("/web/", StringComparison.OrdinalIgnoreCase))
             {
                 await downstream(context);
                 return;
@@ -50,31 +36,56 @@ internal sealed class TrafficFilter : IStartupFilter
             var response = context.Response;
             var original = response.Body;
             var generation = store.Generation;
-            var started = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            var startTime = DateTimeOffset.UtcNow;
+            var started = startTime.ToUnixTimeMilliseconds();
+            var clock = Stopwatch.GetTimestamp();
+            long bytes = 0;
+            long transferId = 0;
             ActivityKey? key = null;
             var title = "";
             bool identified = false;
 
-            void Account(long count)
+            void Account(long count, long writtenAt)
             {
-                if (count <= 0 || generation != store.Generation || Plugin.Options?.Enabled != true) return;
+                if (count <= 0) return;
+                if (generation != store.Generation || Plugin.Options?.Enabled != true)
+                {
+                    // Never resurrect cleared bytes. Keep counting later writes on a long-lived stream.
+                    generation = store.Generation;
+                    bytes = 0;
+                    transferId = 0;
+                    startTime = DateTimeOffset.UtcNow;
+                    started = startTime.ToUnixTimeMilliseconds();
+                    clock = Stopwatch.GetTimestamp();
+                    return;
+                }
                 if (!identified)
                 {
                     identified = true;
-                    // Authentication and base-path handling have run by the first body write.
-                    var ip = context.Connection.RemoteIpAddress;
-                    var device = Device.From(context.User, (ip?.IsIPv4MappedToIPv6 == true ? ip.MapToIPv4() : ip)?.ToString());
-                    if (device is null) return;
-                    var media = response.StatusCode is 200 or 206 && IsMedia(request);
-                    var kind = media ? "media" : "other";
+                    var ip = Device.Address(context.Connection.RemoteIpAddress?.ToString());
+                    var device = Device.From(context.User, ip);
+                    var success = response.StatusCode is 200 or 206;
+                    var media = success && IsMedia(request);
+                    var negotiation = success && path.EndsWith("/PlaybackInfo", StringComparison.OrdinalIgnoreCase);
                     var item = "";
-                    if (media)
+                    if (media || negotiation)
                     {
                         var values = request.RouteValues;
                         var id = (values["itemId"] ?? values["recordingId"] ?? values["streamId"])?.ToString();
-                        if (Guid.TryParse(id, out var guid))
+                        if (Guid.TryParse(id, out var itemId)) item = itemId.ToString("N");
+                    }
+                    if (negotiation && device != null) identities.Remember(device, item);
+                    if (device == null && media && context.User.FindFirst("Jellyfin-IsApiKey")?.Value != "True")
+                        device = identities.Resolve(request, item, ip);
+                    if (device == null)
+                    {
+                        if (media) logger.LogDebug("Skipped a media response without a unique device match");
+                        return;
+                    }
+                    if (media)
+                    {
+                        if (Guid.TryParse(item, out var guid))
                         {
-                            item = guid.ToString("N");
                             try
                             {
                                 title = titles.GetOrCreate("dam.title." + item, entry =>
@@ -95,22 +106,44 @@ internal sealed class TrafficFilter : IStartupFilter
                         }
                         else title = "Live stream";
                     }
-                    key = new(ActivityKey.Today, device, kind, item);
+                    key = new(ActivityKey.Today, device, media ? "media" : "other", media ? item : "");
                 }
                 if (key is null) return;
                 var now = DateTimeOffset.Now;
                 var day = now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
-                if (key.Day != day) key = key with { Day = day };
+                if (key.Day != day)
+                {
+                    key = key with { Day = day };
+                    bytes = 0;
+                    transferId = 0;
+                    startTime = now;
+                    clock = Stopwatch.GetTimestamp();
+                }
+                Transfer? sample = null;
+                if (key.Kind == "media" && Plugin.Options?.ShowSpeed == true)
+                {
+                    if (transferId == 0) transferId = Random.Shared.NextInt64(1, long.MaxValue);
+                    bytes += count;
+                    var elapsed = Math.Max(TimeSpan.TicksPerMillisecond, Stopwatch.GetElapsedTime(clock, writtenAt).Ticks);
+                    sample = new(transferId, startTime.UtcTicks, startTime.UtcTicks + elapsed, bytes);
+                }
                 var timestamp = now.ToUnixTimeMilliseconds();
                 store.Record(key, new Entry
                 {
                     Title = title, First = Math.Max(started, new DateTimeOffset(now.Date).ToUnixTimeMilliseconds()),
                     Last = timestamp, Bytes = count, LastRequest = key.Kind == "media" ? started : 0
-                }, generation);
+                }, generation, sample);
             }
 
             // Setting Body installs ASP.NET's streaming send-file fallback, including range offsets.
-            var stream = new MeteredStream(original, context.RequestAborted, Account);
+            var stream = new MeteredStream(original, context.RequestAborted, (count, writtenAt) =>
+            {
+                try { Account(count, writtenAt); }
+                catch (Exception error)
+                {
+                    logger.LogDebug("Skipped device accounting after {ErrorType}", error.GetType().Name);
+                }
+            });
             response.Body = stream;
             try { await downstream(context); }
             finally
@@ -128,60 +161,35 @@ internal sealed class TrafficFilter : IStartupFilter
         if (path.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase)) return false;
         var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length < 3) return false;
-        var category = parts[0].ToLowerInvariant();
-        var action = parts[2].Split('.')[0].ToLowerInvariant();
+        // Match the media endpoint also when Jellyfin runs behind a URL prefix.
+        var categoryIndex = Array.FindLastIndex(parts, p => p.Equals("videos", StringComparison.OrdinalIgnoreCase)
+            || p.Equals("audio", StringComparison.OrdinalIgnoreCase) || p.Equals("items", StringComparison.OrdinalIgnoreCase)
+            || p.Equals("livetv", StringComparison.OrdinalIgnoreCase));
+        if (categoryIndex < 0 || categoryIndex + 2 >= parts.Length) return false;
+        var category = parts[categoryIndex].ToLowerInvariant();
+        var action = parts[categoryIndex + 2].Split('.')[0].ToLowerInvariant();
         return category switch
         {
             "videos" or "audio" => action is "stream" or "universal" or "hls" or "hls1",
             "items" => action is "file" or "download",
-            "livetv" => parts.Length >= 4 && parts[3].StartsWith("stream", StringComparison.OrdinalIgnoreCase),
+            "livetv" => parts.Length > categoryIndex + 3 && parts[categoryIndex + 3].StartsWith("stream", StringComparison.OrdinalIgnoreCase),
             _ => false
         };
     }
 
-    private static async Task AddSpeedScript(HttpContext context, RequestDelegate next, string path)
-    {
-        var response = context.Response;
-        var original = response.Body;
-        using var buffer = new MemoryStream();
-        response.Body = buffer;
-        var encoding = context.Request.Headers.AcceptEncoding;
-        context.Request.Headers.Remove("Accept-Encoding");
-        try { await next(context); }
-        finally
-        {
-            response.Body = original;
-            context.Request.Headers.AcceptEncoding = encoding;
-        }
-        if (response.StatusCode == 200 && response.ContentType?.StartsWith("text/html", StringComparison.OrdinalIgnoreCase) == true
-            && !response.Headers.ContainsKey("Content-Encoding") && buffer.Length < 1_500_000)
-        {
-            var html = Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
-            var end = html.LastIndexOf("</body>", StringComparison.OrdinalIgnoreCase);
-            if (end >= 0)
-            {
-                var prefix = HtmlEncoder.Default.Encode(path[..path.LastIndexOf("/web", StringComparison.OrdinalIgnoreCase)]);
-                var script = $"<script defer src=\"{prefix}/DeviceActivityMonitor/Probe.js\"></script>";
-                response.ContentLength = null;
-                response.Headers.CacheControl = "private, no-store";
-                await original.WriteAsync(Encoding.UTF8.GetBytes(html.Insert(end, script)), context.RequestAborted);
-                return;
-            }
-        }
-        buffer.Position = 0;
-        await buffer.CopyToAsync(original, context.RequestAborted);
-    }
 }
 
 // Forward every write without buffering media. Publish deltas during long transfers and on exit.
-internal sealed class MeteredStream(Stream destination, CancellationToken aborted, Action<long> publish) : Stream
+internal sealed class MeteredStream(Stream destination, CancellationToken aborted, Action<long, long> publish) : Stream
 {
     private long _pending;
     private long _nextReport;
+    private long _writtenAt;
 
     private void Written(int length)
     {
         _pending += length;
+        _writtenAt = Stopwatch.GetTimestamp();
         if (Environment.TickCount64 >= _nextReport)
         {
             Report();
@@ -192,7 +200,7 @@ internal sealed class MeteredStream(Stream destination, CancellationToken aborte
     public void Report()
     {
         if (_pending == 0) return;
-        publish(_pending);
+        publish(_pending, _writtenAt);
         _pending = 0;
     }
 

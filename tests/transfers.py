@@ -151,7 +151,7 @@ def exercise(work, a, b):
     assert b"DeviceActivityMonitor/Probe.js" not in urllib.request.urlopen(URL + "/web/index.html").read()
     config.update(ShowSpeed=True, ShowSnapshot=True, MaxColumns=6)
     a.call(CONFIG, config)
-    assert b"DeviceActivityMonitor/Probe.js" in urllib.request.urlopen(URL + "/web/index.html").read()
+    assert b"DeviceActivityMonitor/Probe.js" not in urllib.request.urlopen(URL + "/web/index.html").read()
     stream = "/Videos/" + first + "/stream.mp4?static=true"
     for offset, amount in ((0, 1_000_000), (31_000_000, 1_200_000), (0, 400_000)):
         with a.open(stream, headers={"Range": f"bytes={offset}-{offset+amount-1}"}) as response:
@@ -169,20 +169,51 @@ def exercise(work, a, b):
     a.check_bytes(expected)
     print(f"Range, repeat, seek, URL credentials and HLS passed ({segment} segment bytes)")
 
-    for duration in (100, 200):
+    # A native player can issue its own requests separately from the signed-in app.
+    def native(extra=""):
+        req = urllib.request.Request(URL + stream + "&MediaSourceId=" + first + extra,
+                                     headers={"Range": "bytes=0-499999"})
+        with urllib.request.urlopen(req) as response:
+            assert response.status == 206 and len(response.read()) == 500_000
+
+    native("&api_key=" + a.token)
+    expected += 500_000
+    a.check_bytes(expected)
+    a.call("/Items/" + first + "/PlaybackInfo")
+    native()
+    expected += 500_000
+    a.check_bytes(expected)
+    assert a.row()["LastRequest"] > 0
+    assert a.row()["SampleCount"] == 7
+    b.login()
+    b.call("/Items/" + first + "/PlaybackInfo")
+    native()
+    time.sleep(.1)
+    a.check_bytes(expected)
+    b.check_bytes(0)
+    native("&DeviceId=alpha")
+    expected += 500_000
+    a.check_bytes(expected)
+    print("Separate player requests, legacy token and ambiguous shared IP passed")
+
+    for _ in range(2):
         play = dict(ItemId=first, PlaySessionId=uuid.uuid4().hex, PlayMethod="DirectPlay", PositionTicks=0)
         a.call("/Sessions/Playing", play)
         time.sleep(.5)
         assert a.row()["Playing"]
-        with a.open(API + "Sample", method="POST") as sample:
-            ticket = sample.headers["X-Activity-Test"]
-            assert "no-store" in sample.headers["Cache-Control"]
-            assert len(sample.read()) == 1_000_000
-        assert a.open(API + "Sample", method="POST").status == 204
-        a.call(API + f"Result?id={ticket}&milliseconds={duration}", method="POST")
+        native("&PlaySessionId=" + play["PlaySessionId"])
+        expected += 500_000
+        a.check_bytes(expected)
         a.call("/Sessions/Playing/Stopped", play)
         time.sleep(.2)
-    assert a.row()["Speed"] == 60 and a.row()["Other"] >= 2_000_000
+    assert a.row()["Speed"] > 0 and a.row()["SampleCount"] == 10
+    assert a.row()["Other"] < 1_000_000
+    try:
+        a.open(API + "Sample", method="POST")
+    except urllib.error.HTTPError as error:
+        assert error.code == 404
+    else:
+        raise AssertionError("Removed speed test endpoint is still active")
     a.check_bytes(expected)
     with a.open("/Videos/" + second + "/stream.mp4?static=true") as response:
         assert len(response.read(1_000_000)) == 1_000_000
@@ -191,15 +222,16 @@ def exercise(work, a, b):
     assert history[first]["Bytes"] == expected and len(history[first]["Plays"]) == 2
     partial = history[second]["Bytes"]
     assert 0 < partial < SIZE and a.row()["Media"] == partial + expected
-    print(f"Two episode totals, speed average and interruption passed ({partial} server bytes)")
+    assert a.row()["SampleCount"] == 10
+    print(f"Two episode totals, rolling ten-request speed and interruption passed ({partial} server bytes)")
 
-    b.login()
     with b.open("/Items/" + first + "/Download") as response:
         count = 0
         while chunk := response.read(65536):
             count += len(chunk)
         assert count == SIZE
     b.check_bytes(SIZE)
+    assert b.row()["SampleCount"] == 1 and b.row()["Speed"] > 0
     assert len(b.call(API + "Report")["Devices"]) == 2
     assert b.row()["ConnectionType"] == "Local Network"
     assert "127.0.0.1" in b.call(API + "Addresses?deviceId=alpha")
@@ -248,6 +280,19 @@ def run(work):
                 INSERT INTO activity(day,device,name,account,client,ip,kind,item,play,title,first,last,bytes,requested)
                 VALUES(?,?,'Example','','',?,'other','','','',1,1,0,0)
                 """, (yesterday, f"sample-{i}", ip))
+        # Different IDs for the same name and reused IP addresses across names.
+        for i, (name, ip) in enumerate([("Lounge TV","10.0.0.7"), ("Lounge TV","10.0.0.8"),
+                                        ("lounge tv","10.0.0.7"), ("Phone","10.0.0.7")]):
+            database.execute("""
+                INSERT INTO activity(day,device,name,account,client,ip,kind,item,play,title,first,last,bytes,requested)
+                VALUES(?,?,?,'','',?,'media','demo','','Demo',1,?,?,1)
+                """, (yesterday, f"viewer-{i}", name, ip, i + 1, (i+1)*1000))
+        # Two 1 MB requests overlap for half a second. A third follows a long idle gap.
+        samples = [dict(Id=1, Start=0, End=10000000, Bytes=1000000),
+                   dict(Id=2, Start=5000000, End=15000000, Bytes=1000000),
+                   dict(Id=3, Start=900000000, End=910000000, Bytes=3000000)]
+        database.execute("INSERT INTO transfer_windows VALUES(?,?,?,?,?)",
+                         (yesterday, "viewer-0", "Lounge TV", "10.0.0.7", json.dumps(samples)))
     with server(work):
         b.login()
         devices = {row["Id"]: row["ConnectionType"] for row in b.call(API + "Report?range=3")["Devices"]}
@@ -259,7 +304,30 @@ def run(work):
         b.check_bytes(SIZE)
         assert not b.call(API + "Report?deviceId=alpha")
         assert len(b.call(API + "Report?range=3&deviceId=alpha")) == 2
-        b.call(API + "Clear", method="POST")
+        assert b.row()["SampleCount"] == 1
+        by_name = b.call(API + "Report?range=3&groupBy=name")["Devices"]
+        tv, = [r for r in by_name if r["Name"].lower() == "lounge tv"]
+        assert tv["Media"] == 6000 and tv["CurrentIp"] == "10.0.0.7" and tv["Speed"] == 2
+        args = urlencode(dict(deviceId=tv["Id"], groupBy="name", range=3))
+        assert b.call(API + "Addresses?" + args) == ["10.0.0.7","10.0.0.8"]
+        assert b.call(API + "Report?" + args)[0]["Bytes"] == 6000
+        by_ip = b.call(API + "Report?range=3&groupBy=ip")["Devices"]
+        assert sorted(r["Media"] for r in by_ip if r["Name"].lower() == "lounge tv") == [2000,4000]
+        assert len([r for r in by_ip if r.get("CurrentIp") == "10.0.0.7"]) == 2
+        assert sum(r["Total"] for r in by_name) == sum(r["Total"] for r in by_ip)
+        print("Name and IP grouping, history, overlaps and idle time passed")
+        for scope in ("", "?scope=invalid"):
+            try:
+                b.call(API + "Clear" + scope, method="POST")
+            except urllib.error.HTTPError as error:
+                assert error.code == 400
+            else:
+                raise AssertionError("Invalid clear scope accepted")
+        b.call(API + "Clear?scope=today", method="POST")
+        assert b.call(API + "Report")["Devices"] == []
+        assert len(b.call(API + "Report?range=3&deviceId=alpha")) == 2
+        assert any(row["SampleCount"] for row in b.call(API + "Report?range=3")["Devices"])
+        b.call(API + "Clear?scope=all", method="POST")
         assert b.call(API + "Report?range=all")["Devices"] == []
     print("Restart, date filtering and clear passed")
 

@@ -57,6 +57,7 @@ public sealed class Services : IPluginServiceRegistrator
     public void RegisterServices(IServiceCollection services, IServerApplicationHost host)
     {
         services.AddSingleton<ActivityStore>();
+        services.AddSingleton<MediaIdentity>();
         services.AddSingleton<PlaybackMonitor>();
         services.AddHostedService(sp => sp.GetRequiredService<PlaybackMonitor>());
         services.AddSingleton<IStartupFilter, TrafficFilter>();

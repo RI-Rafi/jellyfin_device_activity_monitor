@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.Json;
+using System.Net;
 using MediaBrowser.Common.Configuration;
 using Microsoft.Data.Sqlite;
 
@@ -6,6 +8,17 @@ namespace Jellyfin.Plugin.DeviceActivityMonitor;
 
 internal record Device(string Id, string Name, string User, string Client, string Ip)
 {
+    public static string Address(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return "";
+        if (!IPAddress.TryParse(value, out var ip))
+        {
+            if (!IPEndPoint.TryParse(value, out var endpoint)) return value;
+            ip = endpoint.Address;
+        }
+        return (ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip).ToString();
+    }
+
     public static Device? From(System.Security.Claims.ClaimsPrincipal user, string? ip)
     {
         var id = user.FindFirst("Jellyfin-DeviceId")?.Value;
@@ -28,7 +41,6 @@ internal sealed class Entry
     public long Bytes { get; set; }
     public long LastRequest { get; set; }
     public string Title { get; set; } = "";
-    public double? Speed { get; set; }
     public string? Snapshot { get; set; }
 
     public void Merge(Entry value)
@@ -38,7 +50,6 @@ internal sealed class Entry
         Bytes += value.Bytes;
         LastRequest = Math.Max(LastRequest, value.LastRequest);
         if (value.Title.Length > 0) Title = value.Title;
-        Speed ??= value.Speed;
         Snapshot ??= value.Snapshot;
     }
 }
@@ -50,16 +61,23 @@ internal sealed class ActivityStore(IApplicationPaths paths)
     private readonly object _pendingLock = new();
     private readonly object _databaseLock = new();
     private Dictionary<ActivityKey, Entry> _pending = new();
+    private Dictionary<WindowKey, TransferWindow> _windows = new();
     private int _generation;
     private bool _initialized;
     public int Generation => Volatile.Read(ref _generation);
 
-    public void Record(ActivityKey key, Entry delta, int generation)
+    public void Record(ActivityKey key, Entry delta, int generation, Transfer? transfer = null)
     {
         lock (_pendingLock)
         {
             if (generation != _generation || Plugin.Options?.Enabled != true) return;
             Add(key, delta);
+            if (transfer.HasValue)
+            {
+                var window = new WindowKey(key.Day, key.Device.Id, key.Device.Name, key.Device.Ip);
+                if (!_windows.TryGetValue(window, out var samples)) _windows[window] = samples = new();
+                samples.Add(transfer.Value);
+            }
         }
     }
 
@@ -93,7 +111,11 @@ internal sealed class ActivityStore(IApplicationPaths paths)
                       PRIMARY KEY(day,device,name,account,client,ip,kind,item,play)
                     ) WITHOUT ROWID;
                     CREATE INDEX IF NOT EXISTS by_device ON activity(device,day);
-                    PRAGMA user_version=1;
+                    CREATE TABLE IF NOT EXISTS transfer_windows(
+                      day TEXT NOT NULL, device TEXT NOT NULL, name TEXT NOT NULL, ip TEXT NOT NULL,
+                      samples TEXT NOT NULL, PRIMARY KEY(day,device,name,ip)
+                    ) WITHOUT ROWID;
+                    PRAGMA user_version=2;
                     """;
                 command.ExecuteNonQuery();
                 _initialized = true;
@@ -108,11 +130,14 @@ internal sealed class ActivityStore(IApplicationPaths paths)
         lock (_databaseLock)
         {
             Dictionary<ActivityKey, Entry> batch;
+            Dictionary<WindowKey, TransferWindow> windows;
             lock (_pendingLock)
             {
                 if (_pending.Count == 0) return;
                 batch = _pending;
                 _pending = new();
+                windows = _windows;
+                _windows = new();
             }
             try
             {
@@ -121,13 +146,13 @@ internal sealed class ActivityStore(IApplicationPaths paths)
                 using var command = db.CreateCommand();
                 command.Transaction = transaction;
                 command.CommandText = """
-                    INSERT INTO activity(day,device,name,account,client,ip,kind,item,play,title,first,last,bytes,requested,speed,snapshot)
-                    VALUES ($day,$device,$name,$user,$client,$ip,$kind,$item,$play,$title,$first,$last,$bytes,$request,$speed,$snapshot)
+                    INSERT INTO activity(day,device,name,account,client,ip,kind,item,play,title,first,last,bytes,requested,snapshot)
+                    VALUES ($day,$device,$name,$user,$client,$ip,$kind,$item,$play,$title,$first,$last,$bytes,$request,$snapshot)
                     ON CONFLICT DO UPDATE SET
                       title=coalesce(nullif(excluded.title,''),title),
                       first=min(first,excluded.first), last=max(last,excluded.last),
                       bytes=bytes+excluded.bytes, requested=max(requested,excluded.requested),
-                      speed=coalesce(speed,excluded.speed), snapshot=coalesce(snapshot,excluded.snapshot)
+                      snapshot=coalesce(snapshot,excluded.snapshot)
                     """;
                 foreach (var (key, data) in batch)
                 {
@@ -148,8 +173,27 @@ internal sealed class ActivityStore(IApplicationPaths paths)
                     Bind("last", data.Last);
                     Bind("bytes", data.Bytes);
                     Bind("request", data.LastRequest);
-                    Bind("speed", data.Speed);
                     Bind("snapshot", data.Snapshot);
+                    command.ExecuteNonQuery();
+                }
+                foreach (var (key, window) in windows)
+                {
+                    command.Parameters.Clear();
+                    command.Parameters.AddWithValue("$day", key.Day);
+                    command.Parameters.AddWithValue("$device", key.Device);
+                    command.Parameters.AddWithValue("$name", key.Name);
+                    command.Parameters.AddWithValue("$ip", key.Ip);
+                    command.CommandText = """
+                        SELECT samples FROM transfer_windows
+                        WHERE day=$day AND device=$device AND name=$name AND ip=$ip
+                        """;
+                    if (command.ExecuteScalar() is string json)
+                        window.Merge(JsonSerializer.Deserialize<Transfer[]>(json) ?? []);
+                    command.CommandText = """
+                        INSERT OR REPLACE INTO transfer_windows(day,device,name,ip,samples)
+                        VALUES($day,$device,$name,$ip,$samples)
+                        """;
+                    command.Parameters.AddWithValue("$samples", JsonSerializer.Serialize(window.Samples));
                     command.ExecuteNonQuery();
                 }
                 transaction.Commit();
@@ -157,7 +201,14 @@ internal sealed class ActivityStore(IApplicationPaths paths)
             catch
             {
                 lock (_pendingLock)
+                {
                     foreach (var (key, data) in batch) Add(key, data);
+                    foreach (var (key, window) in windows)
+                    {
+                        if (_windows.TryGetValue(key, out var newer)) newer.Merge(window.Samples);
+                        else _windows[key] = window;
+                    }
+                }
                 throw;
             }
         }
@@ -165,16 +216,10 @@ internal sealed class ActivityStore(IApplicationPaths paths)
 
     public IEnumerable<Record> Read(string from, string until, string? deviceId = null)
     {
-        SqliteConnection connection;
-        lock (_databaseLock)
-        {
-            Flush();
-            connection = Open();
-        }
-        using var db = connection;
+        using var db = OpenForReport();
         using var query = db.CreateCommand();
         query.CommandText = """
-            SELECT day,device,name,account,client,ip,kind,item,play,title,first,last,bytes,requested,speed,snapshot
+            SELECT day,device,name,account,client,ip,kind,item,play,title,first,last,bytes,requested,snapshot
             FROM activity WHERE day >= $from AND day <= $until
             """;
         if (deviceId is not null)
@@ -188,46 +233,90 @@ internal sealed class ActivityStore(IApplicationPaths paths)
         using var reader = query.ExecuteReader();
         while (reader.Read())
         {
-            var device = new Device(reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetString(5));
+            var device = new Device(reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), Device.Address(reader.GetString(5)));
             var key = new ActivityKey(reader.GetString(0), device, reader.GetString(6), reader.GetString(7), reader.GetString(8));
             yield return new(key, new Entry
             {
                 Title = reader.GetString(9), First = reader.GetInt64(10), Last = reader.GetInt64(11),
                 Bytes = reader.GetInt64(12), LastRequest = reader.GetInt64(13),
-                Speed = reader.IsDBNull(14) ? null : reader.GetDouble(14),
-                Snapshot = reader.IsDBNull(15) ? null : reader.GetString(15)
+                Snapshot = reader.IsDBNull(14) ? null : reader.GetString(14)
             });
         }
     }
 
-    public IEnumerable<string> Addresses(string device)
+    public IEnumerable<(WindowKey Key, Transfer[] Samples)> ReadWindows(string from, string until)
     {
-        SqliteConnection connection;
+        using var db = OpenForReport();
+        using var query = db.CreateCommand();
+        query.CommandText = """
+            SELECT day,device,name,ip,samples FROM transfer_windows
+            WHERE day >= $from AND day <= $until ORDER BY day DESC
+            """;
+        query.Parameters.AddWithValue("$from", from);
+        query.Parameters.AddWithValue("$until", until);
+        using var reader = query.ExecuteReader();
+        while (reader.Read())
+        {
+            var key = new WindowKey(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3));
+            yield return (key, JsonSerializer.Deserialize<Transfer[]>(reader.GetString(4)) ?? []);
+        }
+    }
+
+    private SqliteConnection OpenForReport()
+    {
         lock (_databaseLock)
         {
             Flush();
-            connection = Open();
+            return Open();
         }
-        using var db = connection;
-        using var query = db.CreateCommand();
-        query.CommandText = "SELECT ip FROM activity WHERE device=$device AND ip<>'' GROUP BY ip ORDER BY max(last) DESC";
-        query.Parameters.AddWithValue("$device", device);
-        using var reader = query.ExecuteReader();
-        while (reader.Read()) yield return reader.GetString(0);
     }
 
-    public void Clear()
+    public IEnumerable<string> Addresses(string id, string groupBy)
+    {
+        using var db = OpenForReport();
+        using var query = db.CreateCommand();
+        query.CommandText = """
+            SELECT device,name,ip FROM activity WHERE ip<>''
+            GROUP BY device,name,ip ORDER BY max(last) DESC
+            """;
+        using var reader = query.ExecuteReader();
+        while (reader.Read())
+        {
+            var ip = Device.Address(reader.GetString(2));
+            if (DeviceSummary.GroupId(groupBy, reader.GetString(0), reader.GetString(1), ip) == id)
+                yield return ip;
+        }
+    }
+
+    public void Clear(string? day)
     {
         lock (_databaseLock)
         {
+            if (day != null) Flush();
             using var db = Open();
+            using var transaction = db.BeginTransaction();
             using var cmd = db.CreateCommand();
-            cmd.CommandText = "DELETE FROM activity";
+            cmd.Transaction = transaction;
+            cmd.CommandText = """
+                DELETE FROM activity WHERE $day IS NULL OR day=$day;
+                DELETE FROM transfer_windows WHERE $day IS NULL OR day=$day;
+                """;
+            cmd.Parameters.AddWithValue("$day", (object?)day ?? DBNull.Value);
             cmd.ExecuteNonQuery();
+            transaction.Commit();
             lock (_pendingLock)
             {
                 _generation++;
-                _pending.Clear();
+                if (day == null)
+                {
+                    _pending.Clear();
+                    _windows.Clear();
+                }
+                else
+                {
+                    foreach (var k in _pending.Keys.Where(k => k.Day == day).ToArray()) _pending.Remove(k);
+                    foreach (var k in _windows.Keys.Where(k => k.Day == day).ToArray()) _windows.Remove(k);
+                }
             }
         }
     }

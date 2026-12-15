@@ -31,6 +31,21 @@
 #damPage table { width:100%; text-align:left; border-collapse:collapse; font-size:.94em; font-variant-numeric:tabular-nums }
 #damPage th, #damPage td { padding:1em .95em; border-top:1px solid var(--line); max-width:24em; overflow-wrap:anywhere }
 #damPage th { background:#22272e; font-weight:550; color:#c5d0db; white-space:nowrap; font-size:.95em }
+#damPage th { padding:.8em .75em }
+#damPage th button { color:inherit; background:none; border:0; font-size:inherit; padding:.25em .15em }
+#damPage .dam-field { cursor:help; overflow-wrap:normal }
+#damPage table tr > :first-child { position:sticky; left:0; z-index:1; min-width:7em; max-width:14em; box-shadow:1px 0 #ffffff14 }
+#damPage table td:first-child { background:#181c21 }
+#damPage th[data-column="activity"] { min-width:8em }
+#damPage th[data-column="snapshot"] { min-width:12em }
+#damPage .dam-name { word-break:normal; overflow-wrap:break-word }
+#damPage .dam-sort { width:1.55em; color:#abb7c4; font-size:1.1em; margin-left:.25em }
+#damPage .dam-sort:hover, #damPage th[aria-sort] .dam-sort { color:var(--accent); background:#59c8ff1a }
+#damPage #damTip { position:fixed; z-index:10001; background:#233040; color:#f3f8ff; border:1px solid #49627b; border-radius:.65em; padding:.9em 1em; font-size:.9em; width:min(21em,80vw); line-height:1.5; box-shadow:0 .4em 1.5em #0008; pointer-events:none; box-sizing:border-box }
+#damPage .dam-tools { justify-content:flex-end; gap:1.1em }
+#damPage .dam-tools label { font-size:.95em }
+#damPage .dam-tools select { font-size:.98em }
+#damPage .dam-choice { display:block; width:100%; text-align:left; margin:.8em 0 }
 #damPage tr:hover td { background:#ffffff05 }
 #damPage .dam-nowrap { white-space:nowrap }
 #damPage .dam-number { text-align:right; white-space:nowrap }
@@ -61,7 +76,20 @@
  #damPage .dam-pad { padding:1em .75em }
  #damPage th, #damPage td { padding:.9em .65em; max-width:13em }
  #damPage table { font-size:.86em }
- #damPage th { white-space:normal }
+ #damPage th { white-space:normal; min-width:5em }
+ #damPage th .dam-field { display:block; margin:0 auto; line-height:1.25; font-weight:600; min-height:3em }
+ #damPage th { text-align:center }
+ #damPage th .dam-sort { display:block; margin:.1em auto 0; padding:.2em; width:100%; font-size:1.18em }
+ #damPage table tr > :first-child { width:7em; min-width:6.5em; max-width:9em }
+ #damPage th[data-column="activity"] { min-width:6.5em }
+ #damPage .dam-name { overflow-wrap:anywhere }
+ #damPage .dam-tools { width:100%; display:grid; grid-template-columns:1.4fr 1fr; gap:.85em }
+ #damPage .dam-tools label { display:grid; gap:.4em; font-size:.9em; min-width:0 }
+ #damPage .dam-tools select { min-width:0; width:100% }
+ #damPage .dam-controls { position:relative }
+ #damPage .dam-controls h2 { padding-right:5.5em }
+ #damPage .dam-controls small { margin-top:.7em }
+ #damPage #damRefresh { position:absolute; top:1em; right:.9em; font-size:.8em }
 }
 </style>
 <div data-role="content"><div class="content-primary dam-wrap">
@@ -76,20 +104,29 @@
   <div role="status" id="damStatus"></div>
   <section id="damOverview">
     <div id="damPanel" class="dam-box">
-      <div class="dam-flex dam-pad">
+      <div class="dam-flex dam-pad dam-controls">
         <div><h2 id="damHeading">Today's Devices</h2><small id="damStats">Loading activity…</small></div>
-        <label>Days
-          <select class="dam-blue" id="damRange">
-            <option value="1">1 day</option><option value="3">3 days</option><option value="7">7 days</option>
-            <option value="1m">1 month</option><option value="3m">3 months</option><option value="6m">6 months</option>
-            <option value="1y">1 year</option><option value="all">All time</option>
-          </select>
-        </label>
+        <div class="dam-flex dam-tools">
+          <button id="damRefresh" aria-label="Refresh activity">↻ Refresh</button>
+          <label>Group By
+            <select class="dam-blue" id="damGroup">
+              <option value="name">Each active device</option>
+              <option value="ip">Device IP</option>
+            </select>
+          </label>
+          <label>Days
+            <select class="dam-blue" id="damRange">
+              <option value="1">1 day</option><option value="3">3 days</option><option value="7">7 days</option>
+              <option value="1m">1 month</option><option value="3m">3 months</option><option value="6m">6 months</option>
+              <option value="1y">1 year</option><option value="all">All time</option>
+            </select>
+          </label>
+        </div>
       </div>
       <div class="dam-scroll"><table aria-labelledby="damHeading">
         <thead><tr id="damHead"></tr></thead><tbody id="damBody"></tbody>
       </table></div>
-      <div class="dam-note dam-pad">Select a device for its IP history or an activity for media details. Totals include media and other signed-in HTTP responses. Server buffering can send data ahead of playback.</div>
+      <div class="dam-note dam-pad">Select a device for its IP history or an activity for media details. Totals include media and other attributed HTTP responses. Server buffering can send data ahead of playback.</div>
     </div>
     <div class="dam-flex dam-below">
       <div class="dam-flex"><button id="damExport">Export selected days · CSV</button><button id="damExportAll">Export all · CSV</button></div>
@@ -101,7 +138,7 @@
       <label>Maximum columns <select id="damLimit"></select></label>
       <label><input type="checkbox" id="damAuto">Auto-expand</label>
     </div>
-    <p class="dam-note">The four main columns always appear. Checking a column raises the limit when needed. Choose a number to keep a fixed limit. Speed tests and snapshots run when checked, even if their columns are hidden.</p>
+    <p class="dam-note">The four main columns always appear. Checking a column raises the limit when needed. Choose a number to keep a fixed limit. Passive speed readings and snapshots are collected when checked, even if their columns are hidden.</p>
     <h2>Optional columns</h2>
     <div id="damChoices"></div>
     <h2>Column order</h2>
@@ -109,9 +146,18 @@
     <div class="dam-flex"><button class="dam-blue" id="damSave">Save settings</button><button id="damCancel">Cancel</button></div>
   </section>
   <div id="damDetail" role="region" aria-label="Device details" hidden></div>
+  <div id="damTip" role="tooltip" hidden></div>
+  <dialog id="damScope">
+    <h2>Clear cache</h2>
+    <p>Choose how much activity to remove across all devices. You can review the choice before deleting.</p>
+    <button class="dam-choice" id="damToday">Today's Cache<small>Only the current server day</small></button>
+    <button class="dam-choice" id="damAll">All Cache<small>Every date, including today</small></button>
+    <button id="damCancelClear">Cancel</button>
+  </dialog>
   <dialog id="damConfirm">
-    <h2>Clear all device activity?</h2>
-    <p>This permanently deletes saved traffic, IP addresses, playback history, test results and snapshots for every date. Your settings will stay the same.</p>
+    <h2 id="damWarning"></h2>
+    <p id="damConsequence"></p>
+    <p>This cannot be undone. Settings and Jellyfin's own history will stay the same.</p>
     <div class="dam-flex"><button id="damKeep">Cancel</button><button class="dam-danger" id="damErase">Delete all activity</button></div>
   </dialog>
   <dialog id="damInstall">
@@ -128,19 +174,24 @@
   const plugin = '713cad80-199f-4823-b7c7-1cd575499cc4';
   const url = (name, params = {}) => ApiClient.getUrl('DeviceActivityMonitor/' + name, params);
   const columns = {
-    device: ['Device Name'], activity: ['Activity'], last: ['Last Request'], total: ['Total Data Sent'],
-    ip: ['Device IP', 'ShowIp', 'Most recent address in the period.'],
+    device: ['Device Name', null, 'White means active or playing. Grey means inactive. Select a device for its recorded IP addresses. The initial order follows first activity.'],
+    activity: ['Activity', null, 'Current or most recent title. Select it for media by date, amount sent and playback starts in this period.'],
+    last: ['Last Request', null, 'Time since the last request that returned media. One long stream can keep sending data while this number grows.'],
+    total: ['Total Data Sent', null, 'Media and other attributed response bytes combined. One MB equals 1,000,000 bytes.'],
+    ip: ['Device IP', 'ShowIp', 'Current IP when active, otherwise the most recent address in this period.'],
     connection: ['Connection Type', 'ShowConnectionType', 'Estimates Local Network, Tailscale or Direct from the latest IP. Proxies may hide the original address.'],
     active: ['Active from – to', 'ShowActive', 'First and last recorded activity.'],
-    speed: ['Average speed', 'ShowSpeed', 'One uncached 1 MB test per playback start in Jellyfin Web. Reload players after changing this setting.'],
+    speed: ['Average speed', 'ShowSpeed', 'Media MB/s over up to 10 recent requests. Idle gaps are excluded and parallel transfers share elapsed time. No test download.'],
     snapshot: ['Resource snapshot', 'ShowSnapshot', 'Capture enabled Resource Monitor metrics at playback start.'],
     media: ['Media sent', 'ShowMedia', 'Stream, segment and download bytes.'],
-    other: ['Other data', 'ShowOther', 'API responses, artwork and speed tests.'],
+    other: ['Other data', 'ShowOther', 'API responses, artwork and other non-media traffic.'],
     user: ['Users', 'ShowUser', 'Accounts seen on the device.'],
     client: ['Clients', 'ShowClient', 'Jellyfin applications used.']
   };
   const keys = Object.keys(columns);
-  const range = $('Range'), detail = $('Detail');
+  const range = $('Range'), grouping = $('Group'), detail = $('Detail'), tip = $('Tip');
+  let sortKey = '', direction = 1, clearScope = '';
+  const collator = new Intl.Collator(undefined, { numeric:true, sensitivity:'base' });
   let pinned = false, dismiss;
   let config, report, order, epoch = 0, active = false, fetching = false, clock, poll, hover, anchor, offset = 0;
   const node = (tag, text, css = '') => {
@@ -151,7 +202,7 @@
   };
   const status = message => { $('Status').textContent = message; };
   const mb = bytes => (bytes / 1e6).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: bytes < 10000 ? 6 : 2 }) + ' MB';
-  const speed = value => value == null ? '—' : value.toFixed(2) + ' Mbps';
+  const speed = value => value == null ? '—' : value.toFixed(2) + ' MB/s';
   const time = at => new Date(at).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
   const stamp = at => range.value === '1' ? time(at) : new Date(at).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
   const readings = value => {
@@ -197,9 +248,10 @@
     detail.style.top = y + 'px';
   }
   function outside(event) {
+    if (!$('Head').contains(event.target)) hideTip();
     if (!detail.contains(event.target) && !anchor?.contains(event.target)) closeDetail();
   }
-  function escape(event) { if (event.key === 'Escape') closeDetail(); }
+  function escape(event) { if (event.key === 'Escape') { closeDetail(); hideTip(); } }
   async function showDetail(button, device, ips, pin = false) {
     clearTimeout(hover);
     clearTimeout(dismiss);
@@ -219,10 +271,14 @@
       detail.append(list);
       position();
       try {
-        const addresses = await ApiClient.getJSON(url('Addresses', {deviceId:device.Id}));
+        const addresses = await ApiClient.getJSON(url('Addresses', {deviceId:device.Id, groupBy:grouping.value}));
         if (anchor !== button) return;
         list.replaceChildren();
-        for (const ip of addresses.length ? addresses : ['No address recorded']) list.append(node('div', ip, 'dam-event'));
+        const ips = [...new Set([device.CurrentIp, ...addresses].filter(Boolean))];
+        for (const ip of ips.length ? ips : ['No address recorded']) {
+          const current = device.Connected && device.CurrentIp === ip;
+          list.append(node('div', ip + (current ? ' · current' : ''), 'dam-event'));
+        }
       } catch { list.textContent = 'Unable to load addresses.'; }
       position();
       return;
@@ -231,7 +287,7 @@
     detail.append(message);
     position();
     try {
-      const history = await ApiClient.getJSON(url('Report', {range:range.value, deviceId:device.Id}));
+      const history = await ApiClient.getJSON(url('Report', {range:range.value, groupBy:grouping.value, deviceId:device.Id}));
       if (anchor !== button) return;
       message.textContent = history.length ? 'Media sent by title and server date' : 'No media recorded in this period.';
       for (const row of history) {
@@ -245,7 +301,6 @@
         entry.append(line, node('small', row.Day + ' · ' + date + ' · ' + time(row.At)));
         for (const play of row.Plays) {
           const metrics = [time(play.At) + ' play start'];
-          if (play.Speed != null) metrics.push(speed(play.Speed));
           if (play.Snapshot) metrics.push(readings(play.Snapshot));
           entry.append(node('small', metrics.join(' · ')));
         }
@@ -254,8 +309,61 @@
       position();
     } catch { message.textContent = 'Unable to load history.'; }
   }
+  function hideTip() { tip.hidden = true; }
+  function showTip(th, k) {
+    if (pinned) return;
+    closeDetail();
+    tip.textContent = columns[k][2];
+    tip.hidden = false;
+    const box = th.getBoundingClientRect();
+    const x = Math.min(innerWidth - tip.offsetWidth - 10, box.left);
+    const y = box.bottom + 8 + tip.offsetHeight < innerHeight ? box.bottom + 8 : box.top - tip.offsetHeight - 8;
+    tip.style.left = Math.max(8, x) + 'px';
+    tip.style.top = Math.max(8, y) + 'px';
+  }
+  const sortValue = {
+    device: d => d.Name || d.Clients[0], activity: d => d.Playing || d.Recent,
+    last: d => d.LastRequest ? -d.LastRequest : null, total: d => d.Total,
+    ip: d => d.CurrentIp, connection: d => d.ConnectionType, active: d => d.First,
+    speed: d => d.Speed, media: d => d.Media, other: d => d.Other,
+    client: d => d.Clients.join(', '), user: d => d.Users.join(', ')
+  };
+  function compare(a, b) {
+    const av = sortValue[sortKey](a), bv = sortValue[sortKey](b);
+    const missing = v => v == null || v === '';
+    if (missing(av) || missing(bv)) return Number(missing(av)) - Number(missing(bv));
+    return direction * (typeof av === 'number' ? av - bv : collator.compare(av, bv));
+  }
+  function heading(k, numeric) {
+    const name = columns[k][0];
+    const th = node('th', null, numeric ? 'dam-number' : '');
+    th.dataset.column = k;
+    const info = node('button', name, 'dam-field');
+    info.setAttribute('aria-description', columns[k][2]);
+    th.onmouseenter = info.onfocus = info.onclick = () => showTip(th, k);
+    th.onmouseleave = info.onblur = hideTip;
+    th.append(info);
+    if (sortValue[k]) {
+      const selected = sortKey === k;
+      const arrow = node('button', selected ? (direction > 0 ? '↑' : '↓') : '↕', 'dam-sort');
+      arrow.id = 'damSort-' + k;
+      arrow.setAttribute('aria-label', 'Sort by ' + name);
+      if (selected) th.setAttribute('aria-sort', direction > 0 ? 'ascending' : 'descending');
+      arrow.onclick = () => {
+        if (!selected) { sortKey = k; direction = 1; }
+        else if (direction === 1) direction = -1;
+        else sortKey = '';
+        closeDetail();
+        render();
+        $('Sort-' + k).focus();
+      };
+      th.append(arrow);
+    }
+    return th;
+  }
   function render() {
-    const devices = report.Devices;
+    hideTip();
+    const devices = [...report.Devices];
     const shown = selection(config, sequence(config));
     $('Panel').classList.toggle('dam-off', !report.Enabled);
     $('Enabled').checked = report.Enabled;
@@ -263,7 +371,9 @@
     $('Stats').textContent = (report.Enabled ? '' : 'Monitoring paused · ') + devices.length + (devices.length === 1 ? ' device' : ' devices') +
       ' · ' + devices.filter(d => d.Connected).length + ' active now · ' + mb(devices.reduce((sum, d) => sum + d.Total, 0)) + ' sent';
     const numeric = k => ['last','total','media','other','speed'].includes(k);
-    $('Head').replaceChildren(...shown.map(k => node('th', columns[k][0], numeric(k) ? 'dam-number' : '')));
+    if (!shown.includes(sortKey)) sortKey = '';
+    if (sortKey) devices.sort(compare);
+    $('Head').replaceChildren(...shown.map(k => heading(k, numeric(k))));
     const body = $('Body');
     body.replaceChildren();
     if (!devices.length) {
@@ -290,9 +400,14 @@
           };
           button.onmouseleave = leave;
           cell.append(button);
+          if (name && grouping.value === 'ip' && !shown.includes('ip')) cell.append(node('small', d.CurrentIp || 'Unknown IP'));
         } else if (k === 'connection') {
           cell.textContent = d.ConnectionType || 'Unknown';
-          cell.title = d.Ips[0] ? 'Estimated from ' + d.Ips[0] : 'No address recorded';
+          cell.title = d.CurrentIp ? 'Estimated from ' + d.CurrentIp : 'No address recorded';
+        } else if (k === 'speed') {
+          cell.textContent = speed(d.Speed);
+          cell.title = d.Speed == null ? 'Waiting for media traffic' : (d.Speed * 8).toFixed(2) + ' Mbps · ' +
+            d.SampleCount + (d.SampleCount === 1 ? ' request' : ' requests');
         } else if (k === 'last' && d.LastRequest) {
           cell.dataset.request = d.LastRequest;
           cell.title = new Date(d.LastRequest).toLocaleString();
@@ -302,7 +417,7 @@
           cell.title = bytes.toLocaleString() + ' bytes';
         } else {
           cell.textContent = ({
-            ip: d.Ips[0], active: stamp(d.First) + ' – ' + stamp(d.Last), speed: speed(d.Speed),
+            ip: d.CurrentIp, active: stamp(d.First) + ' – ' + stamp(d.Last),
             snapshot: readings(d.Snapshot), user: d.Users.join(', '), client: d.Clients.join(', ')
           })[k] || '—';
         }
@@ -311,12 +426,13 @@
     tick();
   }
   async function refresh(force = false) {
-    if (!active || !config || !force && (fetching || document.hidden || $('Overview').hidden || !detail.hidden || report?.Enabled === false)) return;
+    if (!active || !config || !force && (fetching || document.hidden || $('Overview').hidden || !detail.hidden || !tip.hidden || report?.Enabled === false)) return;
     const id = ++epoch;
     fetching = true;
     try {
-      const result = await ApiClient.getJSON(url('Report', {range:range.value}));
+      const result = await ApiClient.getJSON(url('Report', {range:range.value, groupBy:grouping.value}));
       if (id !== epoch) return;
+      closeDetail();
       report = result;
       offset = result.Now - Date.now();
       render();
@@ -378,6 +494,7 @@
   }
   function tab(settings) {
     closeDetail();
+    hideTip();
     $('Overview').hidden = settings;
     $('Options').hidden = !settings;
     $('Devices').setAttribute('aria-pressed', !settings);
@@ -430,12 +547,25 @@
   $('Save').onclick = () => save(draft(), true);
   $('Export').onclick = () => download(range.value, $('Export'));
   $('ExportAll').onclick = () => download('all', $('ExportAll'));
-  $('Clear').onclick = () => $('Confirm').showModal();
+  $('Clear').onclick = () => $('Scope').showModal();
+  $('CancelClear').onclick = () => $('Scope').close();
+  function confirmClear(scope) {
+    clearScope = scope;
+    const today = scope === 'today';
+    $('Scope').close();
+    $('Warning').textContent = today ? "Delete today's activity?" : "Delete all recorded activity?";
+    $('Consequence').textContent = 'This permanently removes traffic, addresses, playback records, speeds and snapshots for all devices ' +
+      (today ? 'for the current server day only. Earlier days will be kept.' : 'for every date, including today.');
+    $('Erase').textContent = today ? "Delete today's activity" : 'Delete all activity';
+    $('Confirm').showModal();
+  }
+  $('Today').onclick = () => confirmClear('today');
+  $('All').onclick = () => confirmClear('all');
   $('Keep').onclick = () => $('Confirm').close();
   $('Erase').onclick = async () => {
     $('Confirm').close();
     try {
-      await request('Clear', {}, 'POST');
+      await request('Clear', {scope:clearScope}, 'POST');
       status('Saved activity cleared.');
       await refresh(true);
     } catch { status('Could not clear activity.'); }
@@ -447,7 +577,15 @@
     try { await navigator.clipboard.writeText(field.value); $('Copy').textContent = 'Copied'; }
     catch { $('Copy').textContent = document.execCommand('copy') ? 'Copied' : 'Select and copy the link'; }
   };
-  range.onchange = () => { closeDetail(); refresh(true); };
+  range.onchange = grouping.onchange = () => { closeDetail(); hideTip(); refresh(true); };
+  $('Refresh').onclick = async () => {
+    closeDetail();
+    $('Refresh').disabled = true;
+    $('Refresh').textContent = 'Refreshing…';
+    try { await refresh(true); }
+    finally { $('Refresh').textContent = '↻ Refresh'; $('Refresh').disabled = false; }
+  };
+  page.querySelector('.dam-scroll').addEventListener('scroll', hideTip);
   function hide() {
     active = fetching = false;
     epoch++;
@@ -456,6 +594,8 @@
     closeDetail();
     document.removeEventListener('pointerdown', outside, true);
     document.removeEventListener('keydown', escape);
+    hideTip();
+    document.removeEventListener('scroll', hideTip, true);
     window.removeEventListener('resize', position);
   }
   page.addEventListener('pagehide', hide);
@@ -464,6 +604,8 @@
     const id = epoch;
     active = true;
     range.value = '1';
+    grouping.value = 'name';
+    sortKey = '';
     config = report = null;
     $('Head').replaceChildren();
     $('Body').replaceChildren();
@@ -473,6 +615,7 @@
     $('Enabled').disabled = $('Settings').disabled = true;
     document.addEventListener('pointerdown', outside, true);
     document.addEventListener('keydown', escape);
+    document.addEventListener('scroll', hideTip, true);
     window.addEventListener('resize', position);
     try {
       const settings = await ApiClient.getPluginConfiguration(plugin);
