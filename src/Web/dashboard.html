@@ -28,7 +28,7 @@
 #damPage .dam-box { background:#181c21; border:1px solid var(--line); border-radius:.85em; overflow:hidden }
 #damPage .dam-pad { padding:1.2em 1.35em }
 #damPage .dam-scroll { overflow:auto }
-#damPage table { width:100%; text-align:left; border-collapse:collapse; font-size:.94em; font-variant-numeric:tabular-nums }
+#damPage table { width:100%; text-align:left; border-collapse:separate; border-spacing:0; font-size:.94em; font-variant-numeric:tabular-nums }
 #damPage th, #damPage td { padding:1em .95em; border-top:1px solid var(--line); max-width:24em; overflow-wrap:anywhere }
 #damPage th { background:#22272e; font-weight:550; color:#c5d0db; white-space:nowrap; font-size:.95em }
 #damPage th { padding:.8em .75em }
@@ -46,15 +46,43 @@
 #damPage .dam-tools label { font-size:.95em }
 #damPage .dam-tools select { font-size:.98em }
 #damPage .dam-choice { display:block; width:100%; text-align:left; margin:.8em 0 }
-#damPage tr:hover td { background:#ffffff05 }
+#damPage tr:hover td { background:#1e2329 }
+#damPage table tr:hover td:first-child { background:#1e2329 }
+#damPage .dam-device { display:flex; align-items:center; gap:.3em }
+#damPage .dam-icon { flex:none; color:#a2acb7; display:inline-flex; align-items:center; justify-content:center; padding:.25em; border:0; background:transparent; font-size:1em }
+#damPage .dam-icon:hover { background:#ffffff12 }
+#damPage .dam-icon svg, #damPage #damIcons svg { width:1.22em; height:1.22em; flex:none }
+#damPage #damIcons { display:grid; gap:.55em; grid-template-columns:repeat(auto-fit,minmax(8em,1fr)); margin-top:1em }
+#damPage #damIcons button { display:flex; align-items:center; gap:.55em }
+#damPage #damIcons button[aria-pressed=true] { background:#124f70; border-color:var(--accent) }
+#damPage #damSum, #damPage .dam-speed { font:inherit; padding:0; border:none; background:none; color:inherit; text-decoration:underline dotted #8895a4; text-underline-offset:.24em }
+#damPage .dam-speed { color:white }
+#damPage .dam-clock { font-variant-numeric:tabular-nums; margin:.5em 0; color:#fff; line-height:1.5 }
+#damPage .dam-clock strong { display:block }
+#damPage tr[data-state=offline] td, #damPage tr[data-state=offline] td :is(button,small) { color:#939ba5 }
+#damPage #damOrder li.dam-hidden, #damPage #damOrder li.dam-hidden button { color:#8a95a2 }
+#damPage #damOrder li.dam-hidden button { background:transparent }
+#damPage .dam-behavior { margin-bottom:1.4em; flex-wrap:wrap }
+#damPage #damCalendar { width:24em; max-height:90vh }
+#damPage #damGrid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:.25em; text-align:center; margin:1em 0 }
+#damPage #damGrid span { color:var(--muted); font-size:.8em; padding:.4em 0 }
+#damPage #damGrid button { padding:.6em 0; font-variant-numeric:tabular-nums }
+#damPage #damGrid button:disabled { background:transparent; border-color:transparent; color:#bcc5cd }
+#damPage #damGrid button[aria-pressed=true] { background:#086ea9; border-color:#42bbf4 }
+#damPage #damCalendar input[type=checkbox] { width:1.12em; margin:0 }
+#damPage #damCalendar footer { margin-top:1.15em }
+#damPage #damSelectedCount { color:var(--accent); font-size:.9em }
 #damPage .dam-nowrap { white-space:nowrap }
 #damPage .dam-number { text-align:right; white-space:nowrap }
 #damPage .dam-link { border:none; background:none; color:var(--accent); padding:0; text-align:left; font-size:inherit; line-height:1.45; overflow-wrap:anywhere }
 #damPage .dam-link:hover { text-decoration:underline }
-#damPage .dam-name { font-weight:600; color:#a1a8b0 }
-#damPage .dam-name::before { content:''; display:inline-block; height:.5em; width:.5em; border-radius:100%; background:#76808c; margin-right:.65em; vertical-align:.1em }
+#damPage .dam-name { font-weight:600; color:#a1a8b0; display:flex; align-items:baseline; min-width:0 }
+#damPage .dam-name::before { content:''; display:block; flex:none; height:.55em; width:.55em; border-radius:100%; background:#76808c; margin-right:.5em; transform:translateY(-.08em) }
 #damPage .dam-live { color:white }
-#damPage .dam-live::before { background:#50d8ad }
+#damPage [data-state=connected] .dam-name::before { background:#fff }
+#damPage [data-state=playing] .dam-name::before { background:#51df8a }
+#damPage [data-state=paused] .dam-name::before { background:#ffd65a }
+#damPage [data-state=disconnected] .dam-name::before { background:#ff6060 }
 #damPage small, #damPage .dam-note { color:var(--muted); font-size:.86em; line-height:1.5 }
 #damPage small { display:block; margin-top:.25em }
 #damPage .dam-off { opacity:.55; filter:grayscale(1) }
@@ -80,7 +108,7 @@
  #damPage th .dam-field { display:block; margin:0 auto; line-height:1.25; font-weight:600; min-height:3em }
  #damPage th { text-align:center }
  #damPage th .dam-sort { display:block; margin:.1em auto 0; padding:.2em; width:100%; font-size:1.18em }
- #damPage table tr > :first-child { width:7em; min-width:6.5em; max-width:9em }
+ #damPage table tr > :first-child { width:8.5em; min-width:8.5em; max-width:10em }
  #damPage th[data-column="activity"] { min-width:6.5em }
  #damPage .dam-name { overflow-wrap:anywhere }
  #damPage .dam-tools { width:100%; display:grid; grid-template-columns:1.4fr 1fr; gap:.85em }
@@ -105,7 +133,7 @@
   <section id="damOverview">
     <div id="damPanel" class="dam-box">
       <div class="dam-flex dam-pad dam-controls">
-        <div><h2 id="damHeading">Today's Devices</h2><small id="damStats">Loading activity…</small></div>
+        <div><h2 id="damHeading">Today's Devices</h2><small><span id="damStats">Loading activity…</span><button id="damSum" hidden></button></small></div>
         <div class="dam-flex dam-tools">
           <button id="damRefresh" aria-label="Refresh activity">↻ Refresh</button>
           <label>Group By
@@ -119,6 +147,8 @@
               <option value="1">1 day</option><option value="3">3 days</option><option value="7">7 days</option>
               <option value="1m">1 month</option><option value="3m">3 months</option><option value="6m">6 months</option>
               <option value="1y">1 year</option><option value="all">All time</option>
+              <option value="select">Select Date…</option>
+              <option id="damSelected" value="selected" hidden>Selected days</option>
             </select>
           </label>
         </div>
@@ -141,12 +171,37 @@
     <p class="dam-note">The four main columns always appear. Checking a column raises the limit when needed. Choose a number to keep a fixed limit. Passive speed readings and snapshots are collected when checked, even if their columns are hidden.</p>
     <h2>Optional columns</h2>
     <div id="damChoices"></div>
+    <label class="dam-behavior">Average Transfer Speed behavior
+      <select id="damBehavior">
+        <option value="Session">Current playback (default)</option>
+        <option value="Recent">Last 3 media requests</option>
+      </select>
+    </label>
     <h2>Column order</h2>
     <ol id="damOrder"></ol>
     <div class="dam-flex"><button class="dam-blue" id="damSave">Save settings</button><button id="damCancel">Cancel</button></div>
   </section>
   <div id="damDetail" role="region" aria-label="Device details" hidden></div>
   <div id="damTip" role="tooltip" hidden></div>
+  <dialog id="damCalendar" aria-labelledby="damMonth">
+    <div class="dam-flex">
+      <button id="damPrev" aria-label="Previous recorded month">‹</button>
+      <h2 id="damMonth" aria-live="polite"></h2>
+      <button id="damNext" aria-label="Next recorded month">›</button>
+    </div>
+    <div id="damGrid"></div>
+    <label><input type="checkbox" id="damMulti">Select multiple days</label>
+    <p class="dam-note">Ctrl or ⌘ toggles a day. Shift selects a range. Grey days have no recorded activity.</p>
+    <footer class="dam-flex"><span id="damSelectedCount" role="status"></span><div>
+      <button id="damDismiss">Cancel</button>
+      <button id="damApply" class="dam-blue">Apply</button>
+    </div></footer>
+  </dialog>
+  <dialog id="damPicker" aria-labelledby="damIconTitle">
+    <div class="dam-flex"><h2 id="damIconTitle">Device icon</h2><button id="damPickerClose" class="dam-close" aria-label="Close icon choices">×</button></div>
+    <div id="damIcons"></div>
+    <small>Saved in this browser for devices with this name on this server.</small>
+  </dialog>
   <dialog id="damScope">
     <h2>Clear cache</h2>
     <p>Choose how much activity to remove across all devices. You can review the choice before deleting.</p>
@@ -174,14 +229,14 @@
   const plugin = '713cad80-199f-4823-b7c7-1cd575499cc4';
   const url = (name, params = {}) => ApiClient.getUrl('DeviceActivityMonitor/' + name, params);
   const columns = {
-    device: ['Device Name', null, 'White means active or playing. Grey means inactive. Select a device for its recorded IP addresses. The initial order follows first activity.'],
+    device: ['Device Name', null, 'White when connected, green when playing, yellow when paused. Red for one minute after disconnect, then grey. Select a name for IP history or its icon to change it.'],
     activity: ['Activity', null, 'Current or most recent title. Select it for media by date, amount sent and playback starts in this period.'],
     last: ['Last Request', null, 'Time since the latest media request started. A stream can keep sending data for minutes without another request. Hover over the time for the exact date and time.'],
     total: ['Total Data Sent', null, 'Media and other attributed response bytes combined. One MB equals 1,000,000 bytes.'],
     ip: ['Device IP', 'ShowIp', 'Current IP when active, otherwise the most recent address in this period.'],
     connection: ['Connection Type', 'ShowConnectionType', 'Estimates Local Network, Tailscale or Direct from the latest IP. Proxies may hide the original address.'],
     active: ['Active from – to', 'ShowActive', 'First and last recorded activity.'],
-    speed: ['Average speed', 'ShowSpeed', 'Media MB/s over up to 10 recent requests. Idle gaps are excluded and parallel transfers share elapsed time. No test download.'],
+    speed: ['Average speed', 'ShowSpeed', 'Media MB/s for one playback or the last three requests. Hover for Mbps and media bitrate. Red means the measured rate is below the bitrate. No test download.'],
     snapshot: ['Resource snapshot', 'ShowSnapshot', 'Capture enabled Resource Monitor metrics at playback start.'],
     media: ['Media sent', 'ShowMedia', 'Stream, segment and download bytes.'],
     other: ['Other data', 'ShowOther', 'API responses, artwork and other non-media traffic.'],
@@ -200,7 +255,23 @@
     if (css) element.className = css;
     return element;
   };
-  const status = message => { $('Status').textContent = message; };
+  let statusTimer, inGB = false, totalSent = 0;
+  const status = message => {
+    clearTimeout(statusTimer);
+    $('Status').textContent = message;
+    if (message === 'Settings saved.') statusTimer = setTimeout(() => status(''), 10000);
+  };
+  const gb = bytes => (bytes / 1e9).toLocaleString(undefined, {
+    minimumFractionDigits: 2, maximumFractionDigits: bytes < 1e6 ? 9 : 3
+  }) + ' GB';
+  function updateTotal() {
+    const button = $('Sum');
+    button.hidden = false;
+    button.textContent = (inGB ? gb : mb)(totalSent) + ' sent';
+    button.title = (inGB ? mb : gb)(totalSent) + ' sent';
+    button.setAttribute('aria-label', button.textContent + '. Switch to ' + (inGB ? 'MB' : 'GB'));
+  }
+  $('Sum').onclick = () => { inGB = !inGB; updateTotal(); };
   const mb = bytes => (bytes / 1e6).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: bytes < 10000 ? 6 : 2 }) + ' MB';
   const speed = value => value == null ? '—' : value.toFixed(2) + ' MB/s';
   const time = at => new Date(at).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
@@ -228,9 +299,33 @@
     const days = Math.floor(hours / 24);
     return days === 1 ? '1 day ago' : days.toLocaleString() + ' days ago';
   }
+  function duration(seconds) {
+    const pad = n => String(Math.floor(n)).padStart(2, '0');
+    return (seconds >= 3600 ? Math.floor(seconds / 3600) + ':' : '') + pad(seconds / 60 % 60) + ':' + pad(seconds % 60);
+  }
+  let progress;
+  function showProgress(now) {
+    if (!progress) return;
+    const {box, d, at} = progress;
+    box.hidden = !d.Playing;
+    if (box.hidden) return;
+    const total = d.RuntimeTicks / 1e7;
+    const elapsed = d.Paused ? 0 : Math.max(0, (now - at) / 1000);
+    const current = Math.min(total || Infinity, d.PositionTicks / 1e7 + elapsed);
+    box.replaceChildren(node('strong', d.Playing));
+    if (d.PositionTicks != null) box.append(node('span', duration(current) +
+      (total > 0 ? ' / ' + duration(total) + ' · ' + Math.ceil((total - current) / 60) + ' min left' : '')));
+  }
   function tick() {
     if (document.hidden || $('Overview').hidden) return;
     const now = Date.now() + offset;
+    showProgress(now);
+    for (const row of page.querySelectorAll('tr[data-state=disconnected]')) {
+      if (now >= Number(row.dataset.until)) {
+        row.dataset.state = 'offline';
+        row.querySelector('.dam-name').title = 'Offline';
+      }
+    }
     for (const cell of page.querySelectorAll('[data-request]')) {
       const age = requestAge(now - Number(cell.dataset.request));
       if (cell.textContent !== age) cell.textContent = age;
@@ -240,6 +335,7 @@
     clearTimeout(hover);
     clearTimeout(dismiss);
     pinned = false;
+    progress = null;
     detail.hidden = true;
     anchor = null;
   }
@@ -294,11 +390,17 @@
       position();
       return;
     }
+    if (device.Playing) {
+      const box = node('div', null, 'dam-clock');
+      progress = {box, d:device, at:report.Now};
+      detail.append(box);
+      showProgress(Date.now() + offset);
+    }
     const message = node('small', 'Loading history…');
     detail.append(message);
     position();
     try {
-      const history = await ApiClient.getJSON(url('Report', {range:range.value, groupBy:grouping.value, deviceId:device.Id}));
+      const history = await ApiClient.getJSON(url('Report', {range:selectedRange(), groupBy:grouping.value, deviceId:device.Id}));
       if (anchor !== button) return;
       message.textContent = history.length ? 'Media sent by title and server date' : 'No media recorded in this period.';
       for (const row of history) {
@@ -306,7 +408,7 @@
         const days = Math.round((Date.parse(report.Today) - Date.parse(row.Day)) / 86400000);
         const date = days === 0 ? 'Today' : days === 1 ? '1 day ago' : days + ' days ago';
         const amount = node('strong', mb(row.Bytes), 'dam-number');
-        amount.title = row.Bytes.toLocaleString() + ' bytes';
+        amount.title = gb(row.Bytes);
         const line = node('div', null, 'dam-flex');
         line.append(node('span', row.Title || 'Unknown title'), amount);
         entry.append(line, node('small', row.Day + ' · ' + date + ' · ' + time(row.At)));
@@ -324,7 +426,11 @@
   function showTip(th, k) {
     if (pinned) return;
     closeDetail();
+    tip.style.color = '';
     tip.textContent = columns[k][2];
+    placeTip(th);
+  }
+  function placeTip(th) {
     tip.hidden = false;
     const box = th.getBoundingClientRect();
     const x = Math.min(innerWidth - tip.offsetWidth - 10, box.left);
@@ -372,6 +478,107 @@
     }
     return th;
   }
+  const iconPaths = {
+    TV:'M2 4h20v13H2z M8 21h8 M12 17v4',
+    Phone:'M7 2h10v20H7z M11 19h2 M10 5h4',
+    Tablet:'M4 2h16v20H4z M11 19h2',
+    Chrome:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M12 8h9 M8.5 14 4 6 M15.5 14 11 22',
+    Browser:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M2 12h20 M12 2q-9 10 0 20 9-10 0-20z',
+    Laptop:'M4 5h16v12H4z M1 19h22',
+    Desktop:'M2 4h15v12H2z M9 16v4 M5 20h8 M20 4h2v16h-2z',
+    Console:'M9 7h6q5-3 6 5l1 5q0 5-6-1H8q-6 6-6 1l1-5q1-8 6-5z M6 11h4 M8 9v4 M15 12h.1 M18 10h.1',
+    Speaker:'M5 2h14v20H5z M16 14a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M11 6h2',
+    Other:'M3 4h18v14H3z M7 21h10'
+  };
+  function guessIcon(d) {
+    function match(text) {
+      if (/tv|roku|bravia|webos|chromecast|shield|tizen|fire stick/i.test(text)) return 'TV';
+      if (/ipad|tablet|galaxy tab|\btab\b|kindle/i.test(text)) return 'Tablet';
+      if (/phone|pixel|redmi|galaxy|oneplus|xiaomi|huawei|oppo|vivo|mobile/i.test(text)) return 'Phone';
+      if (/chrome|chromium/i.test(text)) return 'Chrome';
+      if (/firefox|safari|edge|browser|opera|brave|web\b/i.test(text)) return 'Browser';
+      if (/laptop|macbook|notebook/i.test(text)) return 'Laptop';
+      if (/windows|linux|mac|desktop|\bpc\b/i.test(text)) return 'Desktop';
+      if (/xbox|playstation|ps[345]|switch/i.test(text)) return 'Console';
+      if (/speaker|sonos|echo/i.test(text)) return 'Speaker';
+    }
+    return match(d.Name) || match(d.Clients.join(' ')) || (/android|ios/i.test(d.Name + ' ' + d.Clients.join(' ')) ? 'Phone' : 'Other');
+  }
+  function iconSvg(type) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg'), path = document.createElementNS(ns, 'path');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    for (const [k,v] of Object.entries({d:iconPaths[type], stroke:'currentColor', fill:'none',
+      'stroke-width':1.8, 'stroke-linejoin':'round', 'stroke-linecap':'round'})) path.setAttribute(k,v);
+    svg.append(path);
+    return svg;
+  }
+  const iconCache = new Map();
+  function deviceIcon(d) {
+    const server = typeof ApiClient.serverId === 'function' ? ApiClient.serverId() : location.pathname;
+    const key = 'dam.icon.' + server + '.' + (d.Name.trim().toLowerCase() || d.Id);
+    const auto = guessIcon(d);
+    if (!iconCache.has(key)) {
+      let saved;
+      try { saved = localStorage.getItem(key); } catch {}
+      iconCache.set(key, Object.keys(iconPaths).includes(saved) ? saved : 'Auto');
+    }
+    const selected = iconCache.get(key), type = selected === 'Auto' ? auto : selected;
+    const button = node('button', null, 'dam-icon');
+    button.title = type + ' · Change device icon';
+    button.setAttribute('aria-label', 'Change device icon for ' + (d.Name || type));
+    button.append(iconSvg(type));
+    button.onclick = () => {
+      closeDetail();
+      $('IconTitle').textContent = d.Name || 'Device icon';
+      const icons = $('Icons');
+      icons.replaceChildren();
+      for (const name of ['Auto', ...Object.keys(iconPaths)]) {
+        const option = node('button', name);
+        option.setAttribute('aria-pressed', name === selected);
+        option.prepend(iconSvg(name === 'Auto' ? auto : name));
+        option.onclick = () => {
+          iconCache.set(key, name);
+          try {
+            if (name === 'Auto') localStorage.removeItem(key);
+            else localStorage.setItem(key, name);
+          } catch { status('Icon changed for this visit only.'); }
+          $('Picker').close();
+          render();
+        };
+        icons.append(option);
+      }
+      $('Picker').showModal();
+    };
+    return button;
+  }
+  $('PickerClose').onclick = () => $('Picker').close();
+
+  function rateDetails(cell, d) {
+    if (d.Speed == null) {
+      cell.textContent = '—';
+      cell.title = 'Waiting for measured media transfers';
+      return;
+    }
+    const button = node('button', speed(d.Speed), 'dam-speed');
+    function show() {
+      if (pinned) return;
+      closeDetail();
+      const rate = d.Speed * 8, required = d.Bitrate / 1e6;
+      const low = required > 0 && rate < required;
+      tip.style.color = low ? '#ff7979' : '#fff';
+      const comparison = rate.toFixed(2) + ' Mbps / ' + (required > 0 ? required.toFixed(2) + ' Mbps' : '—');
+      tip.replaceChildren(node('div','Average Transfer Speed / Media Bitrate'), node('strong',comparison),
+        node('div', d.SampleCount + (d.SampleCount === 1 ? ' request' : ' requests') +
+          (low ? ' · Below media bitrate' : required > 0 ? '' : ' · Bitrate unavailable')));
+      placeTip(button);
+    }
+    button.onmouseenter = button.onfocus = button.onclick = show;
+    button.onmouseleave = button.onblur = hideTip;
+    cell.append(button);
+  }
+
   function render() {
     hideTip();
     const devices = [...report.Devices];
@@ -380,7 +587,9 @@
     $('Enabled').checked = report.Enabled;
     $('Heading').textContent = range.value === '1' ? "Today's Devices" : 'Devices · ' + range.selectedOptions[0].text;
     $('Stats').textContent = (report.Enabled ? '' : 'Monitoring paused · ') + devices.length + (devices.length === 1 ? ' device' : ' devices') +
-      ' · ' + devices.filter(d => d.Connected).length + ' active now · ' + mb(devices.reduce((sum, d) => sum + d.Total, 0)) + ' sent';
+      ' · ' + devices.filter(d => d.Connected).length + ' active now · ';
+    totalSent = devices.reduce((sum, d) => sum + d.Total, 0);
+    updateTotal();
     const numeric = k => ['last','total','media','other','speed'].includes(k);
     if (!shown.includes(sortKey)) sortKey = '';
     if (sortKey) devices.sort(compare);
@@ -394,6 +603,10 @@
     }
     for (const d of devices) {
       const row = body.insertRow();
+      const until = (d.DisconnectedAt || 0) + 60000;
+      row.dataset.state = d.Connected ? (d.Playing ? (d.Paused ? 'paused' : 'playing') : 'connected')
+        : report.Now < until ? 'disconnected' : 'offline';
+      if (row.dataset.state === 'disconnected') row.dataset.until = until;
       for (const k of shown) {
         const cell = row.insertCell();
         if (numeric(k)) cell.className = 'dam-number';
@@ -410,22 +623,26 @@
             hover = setTimeout(() => showDetail(button, d, name), 260);
           };
           button.onmouseleave = leave;
-          cell.append(button);
+          if (name) {
+            const state = row.dataset.state;
+            button.title = state[0].toUpperCase() + state.slice(1);
+            const wrap = node('div', null, 'dam-device');
+            wrap.append(button, deviceIcon(d));
+            cell.append(wrap);
+          } else cell.append(button);
           if (name && grouping.value === 'ip' && !shown.includes('ip')) cell.append(node('small', d.CurrentIp || 'Unknown IP'));
         } else if (k === 'connection') {
           cell.textContent = d.ConnectionType || 'Unknown';
           cell.title = d.CurrentIp ? 'Estimated from ' + d.CurrentIp : 'No address recorded';
         } else if (k === 'speed') {
-          cell.textContent = speed(d.Speed);
-          cell.title = d.Speed == null ? 'Waiting for media traffic' : (d.Speed * 8).toFixed(2) + ' Mbps · ' +
-            d.SampleCount + (d.SampleCount === 1 ? ' request' : ' requests');
+          rateDetails(cell, d);
         } else if (k === 'last' && d.LastRequest) {
           cell.dataset.request = d.LastRequest;
           cell.title = new Date(d.LastRequest).toLocaleString();
         } else if (['total','media','other'].includes(k)) {
           const bytes = d[{total:'Total', media:'Media', other:'Other'}[k]];
           cell.textContent = mb(bytes);
-          cell.title = bytes.toLocaleString() + ' bytes';
+          cell.title = k === 'other' ? bytes.toLocaleString() + ' bytes' : gb(bytes);
         } else {
           cell.textContent = ({
             ip: d.CurrentIp, active: stamp(d.First) + ' – ' + stamp(d.Last),
@@ -437,12 +654,22 @@
     tick();
   }
   async function refresh(force = false) {
-    if (!active || !config || !force && (fetching || document.hidden || $('Overview').hidden || !detail.hidden || !tip.hidden || report?.Enabled === false)) return;
+    if (!active || !config || !force && (fetching || document.hidden || $('Overview').hidden || (!detail.hidden && !progress) || !tip.hidden || page.querySelector('dialog[open]') || report?.Enabled === false)) return;
     const id = ++epoch;
     fetching = true;
     try {
-      const result = await ApiClient.getJSON(url('Report', {range:range.value, groupBy:grouping.value}));
+      const result = await ApiClient.getJSON(url('Report', {range:selectedRange(), groupBy:grouping.value}));
       if (id !== epoch) return;
+      if (!force && progress) {
+        const current = result.Devices.find(d => d.Id === progress.d.Id);
+        if (current) {
+          progress.d = current;
+          progress.at = result.Now;
+          showProgress(result.Now);
+          return;
+        }
+      }
+      if (!force && (!detail.hidden || !tip.hidden)) return;
       closeDetail();
       report = result;
       offset = result.Now - Date.now();
@@ -451,6 +678,91 @@
     } catch { if (id === epoch) status('Could not load activity. Check the Jellyfin logs.'); }
     finally { if (id === epoch) fetching = false; }
   }
+  let selected = [], currentRange = '1', available, months, month, pending, origin;
+  const calendar = $('Calendar');
+  const utcDate = day => new Date(day + 'T00:00:00Z');
+  const nextDay = day => new Date(utcDate(day).getTime() + 86400000).toISOString().slice(0, 10);
+  function selectedRange() {
+    if (range.value !== 'selected') return range.value;
+    const spans = [];
+    for (const day of selected) {
+      const last = spans[spans.length - 1];
+      if (last && nextDay(last.end) === day) last.end = day;
+      else spans.push({start:day, end:day});
+    }
+    return 'dates:' + spans.map(s => s.start === s.end ? s.start : s.start + '~' + s.end).join(',');
+  }
+  function showMonth(focusDay) {
+    const key = months[month], grid = $('Grid');
+    const start = utcDate(key + '-01');
+    $('Month').textContent = start.toLocaleDateString(undefined, {month:'long', year:'numeric', timeZone:'UTC'});
+    $('Prev').disabled = month === 0;
+    $('Next').disabled = month === months.length - 1;
+    grid.replaceChildren();
+    for (const name of ['Su','Mo','Tu','We','Th','Fr','Sa']) grid.append(node('span', name));
+    const count = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0)).getUTCDate();
+    for (let n = 1; n <= count; n++) {
+      const day = key + '-' + String(n).padStart(2, '0');
+      const button = node('button', n);
+      button.disabled = !available.has(day);
+      button.setAttribute('aria-label', day);
+      button.setAttribute('aria-pressed', pending.has(day));
+      if (n === 1) button.style.gridColumnStart = start.getUTCDay() + 1;
+      button.onclick = e => {
+        const add = e.ctrlKey || e.metaKey || $('Multi').checked;
+        if (!add) pending.clear();
+        if (e.shiftKey && origin) {
+          const [lo, hi] = [origin, day].sort();
+          for (const d of available) if (d >= lo && d <= hi) pending.add(d);
+        } else {
+          if (pending.has(day)) pending.delete(day); else pending.add(day);
+          origin = day;
+        }
+        showMonth(day);
+      };
+      grid.append(button);
+      if (focusDay === day) button.focus({preventScroll:true});
+    }
+    $('SelectedCount').textContent = pending.size + ' selected';
+    $('Apply').disabled = !pending.size;
+  }
+  async function openCalendar() {
+    range.value = currentRange;
+    range.disabled = true;
+    try {
+      const days = await ApiClient.getJSON(url('Dates'));
+      if (!active) return;
+      available = new Set(days);
+      pending = new Set(selected.filter(d => available.has(d)));
+      months = [...new Set(days.map(d => d.slice(0,7)))];
+      if (!months.length) months.push((report?.Today || new Date().toISOString()).slice(0,7));
+      origin = [...pending].pop();
+      month = origin ? months.indexOf(origin.slice(0,7)) : months.length - 1;
+      $('Multi').checked = false;
+      showMonth();
+      calendar.showModal();
+    } catch { status('Could not load recorded dates.'); }
+    finally { range.disabled = false; }
+  }
+  $('Prev').onclick = () => { month--; showMonth(); };
+  $('Next').onclick = () => { month++; showMonth(); };
+  $('Dismiss').onclick = () => calendar.close();
+  $('Apply').onclick = () => {
+    selected = [...pending].sort();
+    $('Selected').hidden = false;
+    range.value = 'selected';
+    calendar.close();
+    changeRange();
+  };
+  function changeRange() {
+    closeDetail();
+    hideTip();
+    if (range.value === 'select') { openCalendar(); return; }
+    currentRange = range.value;
+    range.title = currentRange === 'selected' ? selected.join(', ') : '';
+    refresh(true);
+  }
+
   const optional = keys.filter(k => columns[k][1]);
   const choices = {};
   for (let n = 4; n <= keys.length; n++) $('Limit').add(new Option(n, n));
@@ -477,7 +789,7 @@
     $('Limit').value = Math.max(Number($('Limit').value), required);
   }
   function draft() {
-    const result = {...config, MaxColumns:Number($('Limit').value), AutoExpandColumns:$('Auto').checked, ColumnOrder:order.join(',')};
+    const result = {...config, MaxColumns:Number($('Limit').value), AutoExpandColumns:$('Auto').checked, SpeedBehavior:$('Behavior').value, ColumnOrder:order.join(',')};
     for (const [key, input] of Object.entries(choices)) result[key] = input.checked;
     return result;
   }
@@ -486,6 +798,7 @@
     $('Order').replaceChildren();
     order.forEach((k,i) => {
       const row = node('li'), line = node('div', null, 'dam-flex'), controls = node('span');
+      row.classList.toggle('dam-hidden', !visible.includes(k));
       line.append(node('span', columns[k][0] + (visible.includes(k) ? '' : ' · hidden')));
       if (i === 0) controls.append(node('small', 'Fixed'));
       else for (const shift of [-1, 1]) {
@@ -511,6 +824,7 @@
     $('Devices').setAttribute('aria-pressed', !settings);
     $('Settings').setAttribute('aria-pressed', settings);
     if (!settings) return;
+    $('Behavior').value = config.SpeedBehavior === 'Recent' ? 'Recent' : 'Session';
     $('Limit').value = config.MaxColumns;
     $('Auto').checked = config.AutoExpandColumns !== false;
     order = sequence(config);
@@ -544,7 +858,7 @@
       const response = await request('Export', {range:value}, 'GET');
       const link = node('a');
       link.href = URL.createObjectURL(await response.blob());
-      link.download = 'device-activity-' + (report?.Today || '') + '-' + value + '.csv';
+      link.download = 'device-activity-' + (report?.Today || '') + '-' + (value.startsWith('dates:') ? 'selected' : value) + '.csv';
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     } catch { status('Could not download the CSV.'); }
@@ -556,7 +870,7 @@
   $('Limit').onchange = () => { $('Auto').checked = false; drawOrder(); };
   $('Auto').onchange = () => { expandLimit(); drawOrder(); };
   $('Save').onclick = () => save(draft(), true);
-  $('Export').onclick = () => download(range.value, $('Export'));
+  $('Export').onclick = () => download(selectedRange(), $('Export'));
   $('ExportAll').onclick = () => download('all', $('ExportAll'));
   $('Clear').onclick = () => $('Scope').showModal();
   $('CancelClear').onclick = () => $('Scope').close();
@@ -577,6 +891,14 @@
     $('Confirm').close();
     try {
       await request('Clear', {scope:clearScope}, 'POST');
+      if (selected.length) {
+        selected = clearScope === 'all' ? [] : selected.filter(day => day !== report.Today);
+        $('Selected').hidden = !selected.length;
+        if (currentRange === 'selected') {
+          range.title = selected.join(', ');
+          if (!selected.length) range.value = currentRange = '1';
+        }
+      }
       status('Saved activity cleared.');
       await refresh(true);
     } catch { status('Could not clear activity.'); }
@@ -588,7 +910,7 @@
     try { await navigator.clipboard.writeText(field.value); $('Copy').textContent = 'Copied'; }
     catch { $('Copy').textContent = document.execCommand('copy') ? 'Copied' : 'Select and copy the link'; }
   };
-  range.onchange = grouping.onchange = () => { closeDetail(); hideTip(); refresh(true); };
+  range.onchange = grouping.onchange = changeRange;
   $('Refresh').onclick = async () => {
     closeDetail();
     $('Refresh').disabled = true;
@@ -600,6 +922,8 @@
   function hide() {
     active = fetching = false;
     epoch++;
+    clearTimeout(statusTimer);
+    for (const dialog of page.querySelectorAll('dialog[open]')) dialog.close();
     clearInterval(clock);
     clearInterval(poll);
     closeDetail();
@@ -614,13 +938,17 @@
     hide();
     const id = epoch;
     active = true;
-    range.value = '1';
+    range.value = currentRange = '1';
+    selected = [];
+    range.title = '';
+    $('Selected').hidden = true;
     grouping.value = 'name';
     sortKey = '';
     config = report = null;
     $('Head').replaceChildren();
     $('Body').replaceChildren();
     $('Stats').textContent = 'Loading activity…';
+    $('Sum').hidden = true;
     status('');
     tab(false);
     $('Enabled').disabled = $('Settings').disabled = true;

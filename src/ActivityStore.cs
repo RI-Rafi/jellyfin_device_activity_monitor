@@ -43,6 +43,8 @@ internal sealed class Entry
     public string Title { get; set; } = "";
     public string? Snapshot { get; set; }
 
+    public PlaybackReading? Reading { get; set; }
+
     public void Merge(Entry value)
     {
         First = Math.Min(First, value.First);
@@ -51,10 +53,17 @@ internal sealed class Entry
         LastRequest = Math.Max(LastRequest, value.LastRequest);
         if (value.Title.Length > 0) Title = value.Title;
         Snapshot ??= value.Snapshot;
+        if (value.Reading != null && (Reading == null || value.Reading.Bytes > Reading.Bytes))
+            Reading = value.Reading;
     }
 }
 
 internal sealed record Record(ActivityKey Key, Entry Data);
+
+internal readonly record struct DaySpan(string From, string To)
+{
+    public bool Contains(string day) => string.CompareOrdinal(day, From) >= 0 && string.CompareOrdinal(day, To) <= 0;
+}
 
 internal sealed class ActivityStore(IApplicationPaths paths)
 {
@@ -115,8 +124,15 @@ internal sealed class ActivityStore(IApplicationPaths paths)
                       day TEXT NOT NULL, device TEXT NOT NULL, name TEXT NOT NULL, ip TEXT NOT NULL,
                       samples TEXT NOT NULL, PRIMARY KEY(day,device,name,ip)
                     ) WITHOUT ROWID;
-                    PRAGMA user_version=2;
                     """;
+                command.ExecuteNonQuery();
+                command.CommandText = "SELECT count(*) FROM pragma_table_info('activity') WHERE name='reading'";
+                if ((long)command.ExecuteScalar()! == 0)
+                {
+                    command.CommandText = "ALTER TABLE activity ADD COLUMN reading TEXT";
+                    command.ExecuteNonQuery();
+                }
+                command.CommandText = "PRAGMA user_version=3";
                 command.ExecuteNonQuery();
                 _initialized = true;
             }
@@ -146,13 +162,14 @@ internal sealed class ActivityStore(IApplicationPaths paths)
                 using var command = db.CreateCommand();
                 command.Transaction = transaction;
                 command.CommandText = """
-                    INSERT INTO activity(day,device,name,account,client,ip,kind,item,play,title,first,last,bytes,requested,snapshot)
-                    VALUES ($day,$device,$name,$user,$client,$ip,$kind,$item,$play,$title,$first,$last,$bytes,$request,$snapshot)
+                    INSERT INTO activity(day,device,name,account,client,ip,kind,item,play,title,first,last,bytes,requested,snapshot,reading)
+                    VALUES ($day,$device,$name,$user,$client,$ip,$kind,$item,$play,$title,$first,$last,$bytes,$request,$snapshot,$reading)
                     ON CONFLICT DO UPDATE SET
                       title=coalesce(nullif(excluded.title,''),title),
                       first=min(first,excluded.first), last=max(last,excluded.last),
                       bytes=bytes+excluded.bytes, requested=max(requested,excluded.requested),
-                      snapshot=coalesce(snapshot,excluded.snapshot)
+                      snapshot=coalesce(snapshot,excluded.snapshot),
+                      reading=coalesce(excluded.reading,reading)
                     """;
                 foreach (var (key, data) in batch)
                 {
@@ -174,6 +191,7 @@ internal sealed class ActivityStore(IApplicationPaths paths)
                     Bind("bytes", data.Bytes);
                     Bind("request", data.LastRequest);
                     Bind("snapshot", data.Snapshot);
+                    Bind("reading", data.Reading == null ? null : JsonSerializer.Serialize(data.Reading));
                     command.ExecuteNonQuery();
                 }
                 foreach (var (key, window) in windows)
@@ -214,12 +232,27 @@ internal sealed class ActivityStore(IApplicationPaths paths)
         }
     }
 
-    public IEnumerable<Record> Read(string from, string until, string? deviceId = null)
+    // Reuse the day index and the same connection for disjoint calendar selections.
+    // Each reader remains positioned on its current row until the caller consumes it.
+    private static IEnumerable<SqliteDataReader> ReadDays(SqliteCommand query, IReadOnlyList<DaySpan> spans)
+    {
+        var from = query.Parameters.Add("$from", SqliteType.Text);
+        var until = query.Parameters.Add("$until", SqliteType.Text);
+        for (var i = spans.Count - 1; i >= 0; i--)
+        {
+            from.Value = spans[i].From;
+            until.Value = spans[i].To;
+            using var reader = query.ExecuteReader();
+            while (reader.Read()) yield return reader;
+        }
+    }
+
+    public IEnumerable<Record> Read(IReadOnlyList<DaySpan> spans, string? deviceId = null, bool includeRates = true)
     {
         using var db = OpenForReport();
         using var query = db.CreateCommand();
         query.CommandText = """
-            SELECT day,device,name,account,client,ip,kind,item,play,title,first,last,bytes,requested,snapshot
+            SELECT day,device,name,account,client,ip,kind,item,play,title,first,last,bytes,requested,snapshot,reading
             FROM activity WHERE day >= $from AND day <= $until
             """;
         if (deviceId is not null)
@@ -228,10 +261,7 @@ internal sealed class ActivityStore(IApplicationPaths paths)
             query.Parameters.AddWithValue("$device", deviceId);
         }
         query.CommandText += " ORDER BY day DESC";
-        query.Parameters.AddWithValue("$from", from);
-        query.Parameters.AddWithValue("$until", until);
-        using var reader = query.ExecuteReader();
-        while (reader.Read())
+        foreach (var reader in ReadDays(query, spans))
         {
             var device = new Device(reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), Device.Address(reader.GetString(5)));
             var key = new ActivityKey(reader.GetString(0), device, reader.GetString(6), reader.GetString(7), reader.GetString(8));
@@ -239,12 +269,13 @@ internal sealed class ActivityStore(IApplicationPaths paths)
             {
                 Title = reader.GetString(9), First = reader.GetInt64(10), Last = reader.GetInt64(11),
                 Bytes = reader.GetInt64(12), LastRequest = reader.GetInt64(13),
-                Snapshot = reader.IsDBNull(14) ? null : reader.GetString(14)
+                Snapshot = reader.IsDBNull(14) ? null : reader.GetString(14),
+                Reading = !includeRates || reader.IsDBNull(15) ? null : JsonSerializer.Deserialize<PlaybackReading>(reader.GetString(15))
             });
         }
     }
 
-    public IEnumerable<(WindowKey Key, Transfer[] Samples)> ReadWindows(string from, string until)
+    public IEnumerable<(WindowKey Key, Transfer[] Samples)> ReadWindows(IReadOnlyList<DaySpan> spans)
     {
         using var db = OpenForReport();
         using var query = db.CreateCommand();
@@ -252,10 +283,7 @@ internal sealed class ActivityStore(IApplicationPaths paths)
             SELECT day,device,name,ip,samples FROM transfer_windows
             WHERE day >= $from AND day <= $until ORDER BY day DESC
             """;
-        query.Parameters.AddWithValue("$from", from);
-        query.Parameters.AddWithValue("$until", until);
-        using var reader = query.ExecuteReader();
-        while (reader.Read())
+        foreach (var reader in ReadDays(query, spans))
         {
             var key = new WindowKey(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3));
             yield return (key, JsonSerializer.Deserialize<Transfer[]>(reader.GetString(4)) ?? []);
@@ -269,6 +297,15 @@ internal sealed class ActivityStore(IApplicationPaths paths)
             Flush();
             return Open();
         }
+    }
+
+    public IEnumerable<string> Dates()
+    {
+        using var db = OpenForReport();
+        using var query = db.CreateCommand();
+        query.CommandText = "SELECT DISTINCT day FROM activity ORDER BY day";
+        using var reader = query.ExecuteReader();
+        while (reader.Read()) yield return reader.GetString(0);
     }
 
     public IEnumerable<string> Addresses(string id, string groupBy)

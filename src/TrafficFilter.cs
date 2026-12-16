@@ -15,6 +15,7 @@ internal sealed class TrafficFilter : IStartupFilter
     public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
     {
         var store = app.ApplicationServices.GetRequiredService<ActivityStore>();
+        var playback = app.ApplicationServices.GetRequiredService<PlaybackMonitor>();
         var identities = app.ApplicationServices.GetRequiredService<MediaIdentity>();
         var library = app.ApplicationServices.GetRequiredService<ILibraryManager>();
         var titles = app.ApplicationServices.GetRequiredService<IMemoryCache>();
@@ -41,6 +42,8 @@ internal sealed class TrafficFilter : IStartupFilter
             var clock = Stopwatch.GetTimestamp();
             long bytes = 0;
             long transferId = 0;
+            PlaybackRate? rate = null;
+            string? playId = null;
             ActivityKey? key = null;
             var title = "";
             bool identified = false;
@@ -52,6 +55,7 @@ internal sealed class TrafficFilter : IStartupFilter
                 {
                     // Never resurrect cleared bytes. Keep counting later writes on a long-lived stream.
                     generation = store.Generation;
+                    rate = null;
                     bytes = 0;
                     transferId = 0;
                     startTime = DateTimeOffset.UtcNow;
@@ -133,6 +137,11 @@ internal sealed class TrafficFilter : IStartupFilter
                     Title = title, First = Math.Max(started, new DateTimeOffset(now.Date).ToUnixTimeMilliseconds()),
                     Last = timestamp, Bytes = count, LastRequest = key.Kind == "media" ? started : 0
                 }, generation, sample);
+                if (sample.HasValue && !path.EndsWith("/Download", StringComparison.OrdinalIgnoreCase))
+                {
+                    playId ??= request.Query["PlaySessionId"].FirstOrDefault() ?? "";
+                    rate = playback.Measure(key, playId, generation, sample.Value, count, rate);
+                }
             }
 
             // Setting Body installs ASP.NET's streaming send-file fallback, including range offsets.

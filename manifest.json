@@ -5,9 +5,17 @@
     "owner": "RI-Rafi",
     "category": "General",
     "overview": "Review daily Jellyfin traffic and playback by device.",
-    "description": "See media bytes per title, IP history, play starts and optional speed tests and server snapshots. Export activity to CSV.",
+    "description": "See media bytes per title, IP history, playback progress, passive transfer speeds and optional server snapshots. Export activity to CSV.",
     "imageUrl": "https://raw.githubusercontent.com/RI-Rafi/jellyfin_device_activity_monitor/main/assets/device-activity-monitor.png",
     "versions": [
+      {
+        "version": "1.0.0.5",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/RI-Rafi/jellyfin_device_activity_monitor/main/packages/Jellyfin.Plugin.DeviceActivityMonitor_1.0.0.5.zip",
+        "checksum": "c7bd04b9a0d31fb7651116cd7b09f009",
+        "timestamp": "2026-12-16T17:32:14Z",
+        "changelog": "Added playback progress, device icons and status lights, a date picker with multi-day CSV export, and a bitrate comparison for playback or three-request transfer speeds. Fixed the pinned column on small screens."
+      },
       {
         "version": "1.0.0.4",
         "targetAbi": "12.4.0.0",

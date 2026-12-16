@@ -3,7 +3,7 @@ using MediaBrowser.Controller.Session;
 namespace Jellyfin.Plugin.DeviceActivityMonitor;
 
 // Keep one accumulator per device even when the dashboard covers years of activity.
-internal sealed class DeviceSummary(string id)
+internal sealed class DeviceSummary(string id, bool recent)
 {
     private readonly Dictionary<string, long> _ips = new();
     private long _lastTitle;
@@ -11,6 +11,11 @@ internal sealed class DeviceSummary(string id)
     private DateTime _activity;
     private readonly TransferWindow _window = new();
     private string? _currentIp;
+    private PlaybackReading? _reading;
+    private long _playAt;
+    private string? _item, _device;
+    private bool _matches = true;
+    private double? _liveBitrate;
 
     // Name and IP are display groups only. Raw device IDs stay intact in storage.
     public static string GroupId(string mode, string device, string name, string ip)
@@ -38,8 +43,13 @@ internal sealed class DeviceSummary(string id)
     public long Total { get; private set; }
     public long Media { get; private set; }
     public long Other => Total - Media;
-    public double? Speed => _window.MegabytesPerSecond();
-    public int SampleCount => _window.Samples.Count;
+    public double? Speed => recent ? _window.MegabytesPerSecond() : _matches ? _reading?.Speed : null;
+    public int SampleCount => recent ? _window.Samples.Count : _matches ? _reading?.Count ?? 0 : 0;
+    public double? Bitrate => !_matches || (recent && (Playing.Length == 0 || _reading?.Count is null or 0)) ? null : Playing.Length > 0 ? _liveBitrate : _reading?.Bitrate;
+    public bool Paused { get; private set; }
+    public long? PositionTicks { get; private set; }
+    public long? RuntimeTicks { get; private set; }
+    public long DisconnectedAt { get; set; }
     public string? Snapshot { get; private set; }
 
     public void Add(Record record)
@@ -60,6 +70,13 @@ internal sealed class DeviceSummary(string id)
             Recent = data.Title;
             _lastTitle = data.Last;
         }
+        if (record.Key.Kind == "play" && data.First >= _playAt)
+        {
+            _playAt = data.First;
+            _item = record.Key.Item;
+            _device = device.Id;
+            _reading = data.Reading;
+        }
         if (data.Snapshot != null && data.Last > _lastSnapshot)
         {
             Snapshot = data.Snapshot;
@@ -67,7 +84,7 @@ internal sealed class DeviceSummary(string id)
         }
     }
 
-    public void UpdateSession(SessionInfo session)
+    public void UpdateSession(SessionInfo session, PlaybackMonitor monitor)
     {
         var playing = session.NowPlayingItem;
         if (playing == null && !session.IsActive) return;
@@ -81,6 +98,13 @@ internal sealed class DeviceSummary(string id)
         }
         if (playing == null || Playing.Length > 0) return;
         Playing = PlaybackMonitor.Title(playing);
-        if (playing != null && session.PlayState?.IsPaused == true) Playing = "Paused · " + Playing;
+        Paused = session.PlayState?.IsPaused == true;
+        if (Paused) Playing = "Paused · " + Playing;
+        PositionTicks = session.PlayState?.PositionTicks;
+        RuntimeTicks = playing.RunTimeTicks ?? session.FullNowPlayingItem?.RunTimeTicks;
+        var current = Plugin.Options?.ShowSpeed == true ? monitor.Current(session) : null;
+        _matches = current != null || (_item == playing.Id.ToString("N") && _device == session.DeviceId);
+        _reading = current ?? _reading;
+        _liveBitrate = PlaybackMonitor.Bitrate(session, _reading?.Bitrate ?? session.FullNowPlayingItem?.TotalBitrate);
     }
 }

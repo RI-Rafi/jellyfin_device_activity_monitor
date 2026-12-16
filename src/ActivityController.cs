@@ -15,8 +15,23 @@ public sealed class ActivityController(IServiceProvider provider, ISessionManage
     private readonly ActivityStore _store = provider.GetRequiredService<ActivityStore>();
     private readonly PlaybackMonitor _monitor = provider.GetRequiredService<PlaybackMonitor>();
 
-    private static (string First, string Last) Period(string range)
+    private static List<DaySpan>? Period(string range)
     {
+        if (range.StartsWith("dates:", StringComparison.Ordinal))
+        {
+            // Inclusive, ordered spans keep even a multi-year Shift selection short.
+            var spans = new List<DaySpan>();
+            foreach (var text in range[6..].Split(','))
+            {
+                var pair = text.Split('~');
+                if (pair.Length > 2 || pair.Any(s => !DateOnly.TryParseExact(s, "yyyy-MM-dd",
+                    CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) ||
+                    string.CompareOrdinal(pair[0], pair[^1]) > 0 ||
+                    (spans.Count > 0 && string.CompareOrdinal(spans[^1].To, pair[0]) >= 0)) return null;
+                spans.Add(new(pair[0], pair[^1]));
+            }
+            return spans;
+        }
         var today = DateTime.Today;
         var first = range switch
         {
@@ -29,7 +44,14 @@ public sealed class ActivityController(IServiceProvider provider, ISessionManage
             "all" => DateTime.MinValue,
             _ => today
         };
-        return (first.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), ActivityKey.Today);
+        return [new(first.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), ActivityKey.Today)];
+    }
+
+    [Authorize(Roles = "Administrator"), HttpGet("Dates")]
+    public IActionResult Dates()
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        return Ok(_store.Dates().ToArray());
     }
 
     [Authorize(Roles = "Administrator"), HttpGet("Report")]
@@ -37,8 +59,10 @@ public sealed class ActivityController(IServiceProvider provider, ISessionManage
     {
         Response.Headers.CacheControl = "private, no-store";
         var period = Period(range);
+        if (period == null) return BadRequest();
         if (groupBy is not ("device" or "name" or "ip")) return BadRequest();
-        var rows = _store.Read(period.First, period.Last, groupBy == "device" ? deviceId : null);
+        var rows = _store.Read(period, groupBy == "device" ? deviceId : null,
+            includeRates: deviceId == null && Plugin.Options?.ShowSpeed == true);
         string GroupId(Device device) => DeviceSummary.GroupId(groupBy, device.Id, device.Name, device.Ip);
         if (deviceId != null)
         {
@@ -56,6 +80,7 @@ public sealed class ActivityController(IServiceProvider provider, ISessionManage
             return Ok(history);
         }
 
+        var recent = Plugin.Options?.SpeedBehavior == "Recent";
         var summaries = new Dictionary<string, DeviceSummary>();
         var latest = new Dictionary<string, (long At, DeviceSummary Summary)>();
         foreach (var row in rows)
@@ -63,22 +88,28 @@ public sealed class ActivityController(IServiceProvider provider, ISessionManage
             HttpContext.RequestAborted.ThrowIfCancellationRequested();
             var device = row.Key.Device;
             var id = GroupId(device);
-            if (!summaries.TryGetValue(id, out var summary)) summaries[id] = summary = new DeviceSummary(id);
+            if (!summaries.TryGetValue(id, out var summary)) summaries[id] = summary = new DeviceSummary(id, recent);
             summary.Add(row);
             if (!latest.TryGetValue(device.Id, out var current) || row.Data.Last > current.At)
                 latest[device.Id] = (row.Data.Last, summary);
         }
-        foreach (var session in sessions.Sessions.OrderByDescending(s => s.LastActivityDate))
+        var today = ActivityKey.Today;
+        if (period.Any(span => span.Contains(today)))
         {
-            if (session.UserId == Guid.Empty || string.IsNullOrEmpty(session.DeviceId)
-                || !latest.TryGetValue(session.DeviceId, out var match)) continue;
-            var ip = Device.Address(session.RemoteEndPoint);
-            if (groupBy == "ip" && ip.Length > 0 && !match.Summary.Ips.Contains(ip)) continue;
-            match.Summary.UpdateSession(session);
+            foreach (var (device, current) in latest)
+                current.Summary.DisconnectedAt = Math.Max(current.Summary.DisconnectedAt, _monitor.DisconnectedAt(device));
+            foreach (var session in sessions.Sessions.OrderByDescending(s => s.LastActivityDate))
+            {
+                if (session.UserId == Guid.Empty || string.IsNullOrEmpty(session.DeviceId)
+                    || !latest.TryGetValue(session.DeviceId, out var match)) continue;
+                var ip = Device.Address(session.RemoteEndPoint);
+                if (groupBy == "ip" && ip.Length > 0 && !match.Summary.Ips.Contains(ip)) continue;
+                match.Summary.UpdateSession(session, _monitor);
+            }
         }
-        if (Plugin.Options?.ShowSpeed == true)
+        if (recent && Plugin.Options?.ShowSpeed == true)
         {
-            foreach (var (key, samples) in _store.ReadWindows(period.First, period.Last))
+            foreach (var (key, samples) in _store.ReadWindows(period))
             {
                 HttpContext.RequestAborted.ThrowIfCancellationRequested();
                 var id = DeviceSummary.GroupId(groupBy, key.Device, key.Name, key.Ip);
@@ -86,7 +117,7 @@ public sealed class ActivityController(IServiceProvider provider, ISessionManage
             }
         }
         var devices = summaries.Values.OrderBy(d => d.First).ThenBy(d => d.Name).ThenBy(d => d.Id).ToArray();
-        return Ok(new { Devices = devices, Today = period.Last, Now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+        return Ok(new { Devices = devices, Today = today, Now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             HasResourceMonitor = _monitor.HasResourceMonitor, Enabled = Plugin.Options?.Enabled == true });
     }
 
@@ -110,7 +141,8 @@ public sealed class ActivityController(IServiceProvider provider, ISessionManage
     public async Task Export([FromQuery] string range = "1")
     {
         var period = Period(range);
-        var rates = _store.ReadWindows(period.First, period.Last).ToDictionary(r => r.Key, r =>
+        if (period == null) { Response.StatusCode = 400; return; }
+        var rates = _store.ReadWindows(period).ToDictionary(r => r.Key, r =>
         {
             var window = new TransferWindow();
             window.Merge(r.Samples);
@@ -118,10 +150,10 @@ public sealed class ActivityController(IServiceProvider provider, ISessionManage
         });
         Response.ContentType = "text/csv; charset=utf-8";
         Response.Headers.CacheControl = "no-store";
-        Response.Headers.ContentDisposition = $"attachment; filename=\"activity-{period.First}-{period.Last}.csv\"";
+        Response.Headers.ContentDisposition = $"attachment; filename=\"activity-{period[0].From}-{period[^1].To}.csv\"";
         await using var output = new StreamWriter(Response.Body, new UTF8Encoding(true), 16384, leaveOpen: true);
-        await output.WriteLineAsync("Day,Device ID,Device name,User,Client,IP,Type,Item ID,Title,First UTC,Last UTC,Last media request UTC,Bytes,MB,Device daily rolling MB/s,Snapshot,Connection Type");
-        foreach (var row in _store.Read(period.First, period.Last))
+        await output.WriteLineAsync("Day,Device ID,Device name,User,Client,IP,Type,Item ID,Title,First UTC,Last UTC,Last media request UTC,Bytes,MB,Device daily rolling MB/s,Snapshot,Connection Type,Playback MB/s,Media bitrate Mbps,Playback requests");
+        foreach (var row in _store.Read(period))
         {
             HttpContext.RequestAborted.ThrowIfCancellationRequested();
             var key = row.Key;
@@ -129,18 +161,22 @@ public sealed class ActivityController(IServiceProvider provider, ISessionManage
             var data = row.Data;
             var rate = key.Kind == "media" ? rates.GetValueOrDefault(new(key.Day, device.Id, device.Name, device.Ip)) : null;
             await output.WriteLineAsync(string.Join(",", key.Day, Cell(device.Id), Cell(device.Name), Cell(device.User),
-                Cell(device.Client), Cell(device.Ip), key.Kind, key.Item, Cell(data.Title), Time(data.First), Time(data.Last),
+                Cell(device.Client), Cell(device.Ip), key.Kind, Cell(key.Item), Cell(data.Title), Time(data.First), Time(data.Last),
                 Time(data.LastRequest), data.Bytes, (data.Bytes / 1_000_000m).ToString(CultureInfo.InvariantCulture),
-                rate?.ToString("F3", CultureInfo.InvariantCulture), Cell(data.Snapshot ?? ""),
-                ConnectionClassifier.Classify(device.Ip)));
+                Number(rate), data.Snapshot == null ? "-" : Cell(data.Snapshot),
+                ConnectionClassifier.Classify(device.Ip), Number(data.Reading?.Speed),
+                Number(data.Reading?.Bitrate / 1_000_000), data.Reading?.Count.ToString(CultureInfo.InvariantCulture) ?? "-"));
         }
     }
 
-    private static string Time(long value) => value == 0 ? "" :
+    private static string Number(double? value) => value?.ToString("F3", CultureInfo.InvariantCulture) ?? "-";
+
+    private static string Time(long value) => value == 0 ? "-" :
         DateTimeOffset.FromUnixTimeMilliseconds(value).UtcDateTime.ToString("O", CultureInfo.InvariantCulture);
 
     private static string Cell(string value)
     {
+        if (string.IsNullOrEmpty(value)) return "-";
         var trimmed = value.TrimStart();
         if (trimmed.Length > 0 && "=+-@".Contains(trimmed[0])) value = "'" + value;
         return "\"" + value.Replace("\"", "\"\"") + "\"";

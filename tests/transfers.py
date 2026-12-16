@@ -149,7 +149,12 @@ def exercise(work, a, b):
     config = a.call(CONFIG)
     assert config["MaxColumns"] == 4 and not config["ShowSpeed"]
     assert b"DeviceActivityMonitor/Probe.js" not in urllib.request.urlopen(URL + "/web/index.html").read()
-    config.update(ShowSpeed=True, ShowSnapshot=True, MaxColumns=6)
+    assert config["SpeedBehavior"] == "Session"
+    # Start with a version 2 database, including a row with no later measurements.
+    with sqlite3.connect(work / "data/data/device-activity-monitor.db") as database:
+        assert database.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert database.execute("SELECT bytes,reading FROM activity WHERE device='legacy'").fetchone() == (500, None)
+    config.update(ShowSpeed=True, SpeedBehavior="Recent", ShowSnapshot=True, MaxColumns=6)
     a.call(CONFIG, config)
     assert b"DeviceActivityMonitor/Probe.js" not in urllib.request.urlopen(URL + "/web/index.html").read()
     stream = "/Videos/" + first + "/stream.mp4?static=true"
@@ -184,7 +189,7 @@ def exercise(work, a, b):
     expected += 500_000
     a.check_bytes(expected)
     assert a.row()["LastRequest"] > 0
-    assert a.row()["SampleCount"] == 7
+    assert a.row()["SampleCount"] == 3
     b.login()
     b.call("/Items/" + first + "/PlaybackInfo")
     native()
@@ -196,17 +201,33 @@ def exercise(work, a, b):
     a.check_bytes(expected)
     print("Separate player requests, legacy token and ambiguous shared IP passed")
 
-    for _ in range(2):
+    config["SpeedBehavior"] = "Session"
+    a.call(CONFIG, config)
+    for index in range(2):
         play = dict(ItemId=first, PlaySessionId=uuid.uuid4().hex, PlayMethod="DirectPlay", PositionTicks=0)
         a.call("/Sessions/Playing", play)
         time.sleep(.5)
-        assert a.row()["Playing"]
-        native("&PlaySessionId=" + play["PlaySessionId"])
-        expected += 500_000
-        a.check_bytes(expected)
+        row = a.row()
+        assert row["Playing"] and row["RuntimeTicks"] > 0 and not row["Paused"]
+        initial = row["SampleCount"]
+        if index == 1:
+            assert initial == 0
+        for n in range(5):
+            native("&PlaySessionId=" + play["PlaySessionId"])
+            expected += 500_000
+            a.check_bytes(expected)
+        a.call("/Sessions/Playing/Progress", dict(play, IsPaused=True, PositionTicks=100000000))
+        time.sleep(.25)
+        row = a.row()
+        assert row["Paused"] and row["PositionTicks"] == 100000000, row
+        assert row["SampleCount"] == initial + 5 and row["Speed"] > 0 and row["Bitrate"] > 0, row
         a.call("/Sessions/Playing/Stopped", play)
         time.sleep(.2)
-    assert a.row()["Speed"] > 0 and a.row()["SampleCount"] == 10
+    assert a.row()["Speed"] > 0 and a.row()["SampleCount"] == 5
+    print("Playback timing, paused state, bitrate, cumulative speed and replay reset passed")
+    config["SpeedBehavior"] = "Recent"
+    a.call(CONFIG, config)
+    assert a.row()["Speed"] > 0 and a.row()["SampleCount"] == 3
     assert a.row()["Other"] < 1_000_000
     try:
         a.open(API + "Sample", method="POST")
@@ -215,15 +236,28 @@ def exercise(work, a, b):
     else:
         raise AssertionError("Removed speed test endpoint is still active")
     a.check_bytes(expected)
-    with a.open("/Videos/" + second + "/stream.mp4?static=true") as response:
+    # A long single request gets a reading before it completes, including when
+    # playback notification follows the first server writes.
+    config["SpeedBehavior"] = "Session"
+    a.call(CONFIG, config)
+    play = dict(ItemId=second, PlaySessionId=uuid.uuid4().hex, PlayMethod="DirectPlay", PositionTicks=0)
+    with a.open("/Videos/" + second + "/stream.mp4?static=true&PlaySessionId=" + play["PlaySessionId"]) as response:
         assert len(response.read(1_000_000)) == 1_000_000
+        a.call("/Sessions/Playing", play)
+        time.sleep(.25)
+        live = a.row()
+        assert live["SampleCount"] == 1 and live["Speed"] > 0 and live["Media"] > expected, live
+        assert live["Media"] < expected + SIZE
+    a.call("/Sessions/Playing/Stopped", play)
+    config["SpeedBehavior"] = "Recent"
+    a.call(CONFIG, config)
     time.sleep(.7)
     history = {r["Item"]: r for r in a.call(API + "Report?deviceId=alpha")}
     assert history[first]["Bytes"] == expected and len(history[first]["Plays"]) == 2
     partial = history[second]["Bytes"]
     assert 0 < partial < SIZE and a.row()["Media"] == partial + expected
-    assert a.row()["SampleCount"] == 10
-    print(f"Two episode totals, rolling ten-request speed and interruption passed ({partial} server bytes)")
+    assert a.row()["SampleCount"] == 3
+    print(f"Two episode totals, rolling three-request speed and interruption passed ({partial} server bytes)")
 
     with b.open("/Items/" + first + "/Download") as response:
         count = 0
@@ -238,6 +272,8 @@ def exercise(work, a, b):
     text = b.open(API + "Export?range=all").read().decode("utf-8-sig")
     rows = list(csv.DictReader(io.StringIO(text)))
     assert sum(int(row["Bytes"]) for row in rows if row["Device ID"] == "beta" and row["Type"] == "media") == SIZE
+    assert any(r["Playback requests"] == "5" and float(r["Playback MB/s"]) > 0 for r in rows)
+    assert all(r["Media bitrate Mbps"] == "-" for r in rows if r["Type"] != "play")
     config["Enabled"] = False
     b.call(CONFIG, config)
     before = b.row()["Total"]
@@ -248,18 +284,34 @@ def exercise(work, a, b):
     b.call("/Users/New", dict(Name="viewer", Password=PASSWORD))
     viewer = Client("viewer")
     viewer.login("viewer")
-    for path in ("Report", "Addresses?deviceId=alpha", "Export", "Clear"):
+    for path in ("Report", "Dates", "Addresses?deviceId=alpha", "Export", "Clear"):
         try:
             viewer.open(API + path, method="POST" if path == "Clear" else "GET")
         except urllib.error.HTTPError as error:
             assert error.code == 403
         else:
             raise AssertionError("Non-admin request allowed")
-    print("Separate device download, CSV, disable switch and admin checks passed")
+    viewer.call("/Sessions/Logout", method="POST")
+    time.sleep(.35)
+    report = a.call(API + "Report")
+    ended = next(d for d in report["Devices"] if d["Id"] == "viewer")
+    assert not ended["Connected"] and 0 <= report["Now"] - ended["DisconnectedAt"] < 60000, ended
+    print("Separate download, CSV, disable switch, admin checks and disconnect passed")
 
 
 def run(work):
     prepare(work)
+    db = work / "data/data/device-activity-monitor.db"
+    db.parent.mkdir(exist_ok=True, parents=True)
+    with sqlite3.connect(db) as database:
+        database.executescript("""
+            PRAGMA user_version=2;
+            CREATE TABLE activity(day TEXT, device TEXT, name TEXT, account TEXT, client TEXT, ip TEXT,
+                kind TEXT, item TEXT, play TEXT, title TEXT, first INTEGER, last INTEGER,
+                bytes INTEGER, requested INTEGER, speed REAL, snapshot TEXT,
+                PRIMARY KEY(day,device,name,account,client,ip,kind,item,play)) WITHOUT ROWID;
+            INSERT INTO activity VALUES('2001-01-01','legacy','Old device','','','','other','','','',1,1,500,0,NULL,NULL);
+            """)
     a, b = Client("alpha"), Client("beta")
     with server(work):
         exercise(work, a, b)
@@ -275,6 +327,11 @@ def run(work):
     }
     with sqlite3.connect(work / "data/data/device-activity-monitor.db") as database:
         database.execute("UPDATE activity SET day=? WHERE device='alpha'", (yesterday,))
+        older = (date.today() - timedelta(days=3)).isoformat()
+        database.execute("""
+            INSERT INTO activity(day,device,name,account,client,ip,kind,item,play,title,first,last,bytes,requested)
+            VALUES(?,'archive','Archive','','','','media','old','','Earlier title',1,1,123,1)
+            """, (older,))
         for i, ip in enumerate(addresses):
             database.execute("""
                 INSERT INTO activity(day,device,name,account,client,ip,kind,item,play,title,first,last,bytes,requested)
@@ -295,6 +352,24 @@ def run(work):
                          (yesterday, "viewer-0", "Lounge TV", "10.0.0.7", json.dumps(samples)))
     with server(work):
         b.login()
+        today = date.today().isoformat()
+        assert b.call(API + "Dates") == ["2001-01-01", older, yesterday, today]
+        custom = urlencode({"range": "dates:" + older + "," + today})
+        report = b.call(API + "Report?" + custom)
+        assert report["Today"] == today and report["Devices"][0]["Id"] == "archive"
+        assert {r["Id"] for r in report["Devices"]} == {"archive"} | {r["Id"] for r in b.call(API + "Report")["Devices"]}
+        assert b.call(API + "Report?" + custom + "&deviceId=alpha") == []
+        csv_text = b.open(API + "Export?" + custom).read().decode("utf-8-sig")
+        assert {row["Day"] for row in csv.DictReader(io.StringIO(csv_text))} == {older, today}
+        span = urlencode({"range": "dates:" + older + "~" + yesterday})
+        assert len(b.call(API + "Report?" + span + "&deviceId=alpha")) == 2
+        for path in ("Report", "Export"):
+            try:
+                b.open(API + path + "?range=dates:2026-02-30")
+                raise AssertionError("Invalid date accepted")
+            except urllib.error.HTTPError as error:
+                assert error.code == 400
+        print("Recorded dates, chronological order, selected report, history and CSV passed")
         devices = {row["Id"]: row["ConnectionType"] for row in b.call(API + "Report?range=3")["Devices"]}
         export = b.open(API + "Export?range=3").read().decode("utf-8-sig")
         exported = {r["Device ID"]: r["Connection Type"] for r in csv.DictReader(io.StringIO(export))}

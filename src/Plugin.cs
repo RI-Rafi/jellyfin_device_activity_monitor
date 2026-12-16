@@ -18,6 +18,7 @@ public sealed class Settings : BasePluginConfiguration
     public bool ShowIp { get; set; }
     public bool ShowActive { get; set; }
     public bool ShowSpeed { get; set; }
+    public string SpeedBehavior { get; set; } = "Session";
     public bool ShowSnapshot { get; set; }
     public bool ShowMedia { get; set; }
     public bool ShowOther { get; set; }

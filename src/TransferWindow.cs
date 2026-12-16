@@ -7,7 +7,7 @@ internal readonly record struct Transfer(long Id, long Start, long End, long Byt
 // long direct play visible without treating each chunk as another HTTP request.
 internal sealed class TransferWindow
 {
-    private const int Limit = 10;
+    private const int Limit = 3;
     private readonly List<Transfer> _samples = new(Limit);
     public IReadOnlyList<Transfer> Samples => _samples;
 
