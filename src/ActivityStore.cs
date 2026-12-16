@@ -8,6 +8,26 @@ namespace Jellyfin.Plugin.DeviceActivityMonitor;
 
 internal record Device(string Id, string Name, string User, string Client, string Ip)
 {
+    // Decode only for reports. Keep the original identifier and stored name intact.
+    // A literal suffix (e.g. "Phone+") or a repeated plus is part of the model name.
+    public static string DisplayName(string? raw)
+    {
+        var value = raw?.Trim() ?? "";
+        if (value.Contains("%25", StringComparison.Ordinal)) value = Uri.UnescapeDataString(value);
+        if (value.Contains('+'))
+        {
+            var chars = value.ToCharArray();
+            for (int i = 1; i + 1 < value.Length; i++)
+            {
+                if (value[i] == '+' && value[i - 1] != '+' && value[i + 1] != '+' &&
+                    !char.IsWhiteSpace(value[i - 1]) && !char.IsWhiteSpace(value[i + 1]))
+                    chars[i] = ' ';
+            }
+            value = new string(chars);
+        }
+        return value.Contains('%') ? Uri.UnescapeDataString(value).Trim() : value;
+    }
+
     public static string Address(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return "";
@@ -44,6 +64,8 @@ internal sealed class Entry
     public string? Snapshot { get; set; }
 
     public PlaybackReading? Reading { get; set; }
+
+    public Entry Copy() => (Entry)MemberwiseClone();
 
     public void Merge(Entry value)
     {
@@ -247,10 +269,30 @@ internal sealed class ActivityStore(IApplicationPaths paths)
         }
     }
 
-    public IEnumerable<Record> Read(IReadOnlyList<DaySpan> spans, string? deviceId = null, bool includeRates = true)
+    // Pin a SQLite read snapshot before copying unflushed counters. A background
+    // flush cannot move bytes between the two sources in the middle of this step.
+    // Release both locks before scanning history. No writes on dashboard polls.
+    private SqliteTransaction BeginLiveRead(SqliteCommand query, Action copyPending)
     {
-        using var db = OpenForReport();
+        lock (_databaseLock)
+        {
+            var transaction = query.Connection!.BeginTransaction(deferred: true);
+            query.Transaction = transaction;
+            query.CommandText = "SELECT 1 FROM activity LIMIT 1";
+            query.ExecuteScalar();
+            lock (_pendingLock) copyPending();
+            return transaction;
+        }
+    }
+
+    public IEnumerable<Record> Read(IReadOnlyList<DaySpan> spans, string? deviceId = null,
+        bool includeRates = true, bool live = false)
+    {
+        using var db = OpenForReport(live);
         using var query = db.CreateCommand();
+        Record[] pending = [];
+        using var transaction = live ? BeginLiveRead(query, () =>
+            pending = _pending.Select(p => new Record(p.Key, p.Value.Copy())).ToArray()) : null;
         query.CommandText = """
             SELECT day,device,name,account,client,ip,kind,item,play,title,first,last,bytes,requested,snapshot,reading
             FROM activity WHERE day >= $from AND day <= $until
@@ -260,10 +302,10 @@ internal sealed class ActivityStore(IApplicationPaths paths)
             query.CommandText += " AND device = $device AND kind <> 'other'";
             query.Parameters.AddWithValue("$device", deviceId);
         }
-        query.CommandText += " ORDER BY day DESC";
+        query.CommandText += " ORDER BY day DESC, device DESC";
         foreach (var reader in ReadDays(query, spans))
         {
-            var device = new Device(reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), Device.Address(reader.GetString(5)));
+            var device = new Device(reader.GetString(1), Device.DisplayName(reader.GetString(2)), reader.GetString(3), reader.GetString(4), Device.Address(reader.GetString(5)));
             var key = new ActivityKey(reader.GetString(0), device, reader.GetString(6), reader.GetString(7), reader.GetString(8));
             yield return new(key, new Entry
             {
@@ -273,28 +315,41 @@ internal sealed class ActivityStore(IApplicationPaths paths)
                 Reading = !includeRates || reader.IsDBNull(15) ? null : JsonSerializer.Deserialize<PlaybackReading>(reader.GetString(15))
             });
         }
+        foreach (var (key, data) in pending)
+        {
+            if (!spans.Any(span => span.Contains(key.Day))) continue;
+            if (deviceId != null && (key.Device.Id != deviceId || key.Kind == "other")) continue;
+            var device = key.Device with { Name = Device.DisplayName(key.Device.Name) };
+            yield return new(key with { Device = device }, data);
+        }
     }
 
-    public IEnumerable<(WindowKey Key, Transfer[] Samples)> ReadWindows(IReadOnlyList<DaySpan> spans)
+    public IEnumerable<(WindowKey Key, Transfer[] Samples)> ReadWindows(IReadOnlyList<DaySpan> spans, bool live = false)
     {
-        using var db = OpenForReport();
+        using var db = OpenForReport(live);
         using var query = db.CreateCommand();
+        (WindowKey Key, Transfer[] Samples)[] pending = [];
+        using var transaction = live ? BeginLiveRead(query, () =>
+            pending = _windows.Select(p => (p.Key, p.Value.Samples.ToArray())).ToArray()) : null;
         query.CommandText = """
             SELECT day,device,name,ip,samples FROM transfer_windows
             WHERE day >= $from AND day <= $until ORDER BY day DESC
             """;
         foreach (var reader in ReadDays(query, spans))
         {
-            var key = new WindowKey(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3));
+            var key = new WindowKey(reader.GetString(0), reader.GetString(1), Device.DisplayName(reader.GetString(2)), reader.GetString(3));
             yield return (key, JsonSerializer.Deserialize<Transfer[]>(reader.GetString(4)) ?? []);
         }
+        foreach (var (key, samples) in pending)
+            if (spans.Any(span => span.Contains(key.Day)))
+                yield return (key with { Name = Device.DisplayName(key.Name) }, samples);
     }
 
-    private SqliteConnection OpenForReport()
+    private SqliteConnection OpenForReport(bool live = false)
     {
         lock (_databaseLock)
         {
-            Flush();
+            if (!live) Flush();
             return Open();
         }
     }
@@ -320,7 +375,7 @@ internal sealed class ActivityStore(IApplicationPaths paths)
         while (reader.Read())
         {
             var ip = Device.Address(reader.GetString(2));
-            if (DeviceSummary.GroupId(groupBy, reader.GetString(0), reader.GetString(1), ip) == id)
+            if (DeviceSummary.GroupId(groupBy, reader.GetString(0), Device.DisplayName(reader.GetString(1)), ip) == id)
                 yield return ip;
         }
     }

@@ -167,7 +167,15 @@
     <div class="dam-flex" style="justify-content:flex-start;gap:1.5em">
       <label>Maximum columns <select id="damLimit"></select></label>
       <label><input type="checkbox" id="damAuto">Auto-expand</label>
+      <label>Dashboard refresh interval
+        <select id="damInterval">
+          <option value="1">1 second</option><option value="3">3 seconds</option>
+          <option value="5">5 seconds</option><option value="10" selected>10 seconds</option>
+          <option value="30">30 seconds</option><option value="60">1 minute</option>
+        </select>
+      </label>
     </div>
+    <p class="dam-note">The interval controls how often the visible Devices page requests fresh totals. Traffic collection and background saves keep their own timing.</p>
     <p class="dam-note">The four main columns always appear. Checking a column raises the limit when needed. Choose a number to keep a fixed limit. Passive speed readings and snapshots are collected when checked, even if their columns are hidden.</p>
     <h2>Optional columns</h2>
     <div id="damChoices"></div>
@@ -232,7 +240,7 @@
     device: ['Device Name', null, 'White when connected, green when playing, yellow when paused. Red for one minute after disconnect, then grey. Select a name for IP history or its icon to change it.'],
     activity: ['Activity', null, 'Current or most recent title. Select it for media by date, amount sent and playback starts in this period.'],
     last: ['Last Request', null, 'Time since the latest media request started. A stream can keep sending data for minutes without another request. Hover over the time for the exact date and time.'],
-    total: ['Total Data Sent', null, 'Media and other attributed response bytes combined. One MB equals 1,000,000 bytes.'],
+    total: ['Total Data Sent', null, 'Media and other attributed response bytes combined. One MB equals 1,048,576 bytes. Hover for GB (1,024 MB).'],
     ip: ['Device IP', 'ShowIp', 'Current IP when active, otherwise the most recent address in this period.'],
     connection: ['Connection Type', 'ShowConnectionType', 'Estimates Local Network, Tailscale or Direct from the latest IP. Proxies may hide the original address.'],
     active: ['Active from – to', 'ShowActive', 'First and last recorded activity.'],
@@ -261,8 +269,10 @@
     $('Status').textContent = message;
     if (message === 'Settings saved.') statusTimer = setTimeout(() => status(''), 10000);
   };
-  const gb = bytes => (bytes / 1e9).toLocaleString(undefined, {
-    minimumFractionDigits: 2, maximumFractionDigits: bytes < 1e6 ? 9 : 3
+  // Calculate both units from raw bytes to avoid rounding the MB display twice.
+  const MB = 1024 * 1024, GB = 1024 * MB;
+  const gb = bytes => (bytes / GB).toLocaleString(undefined, {
+    minimumFractionDigits: 2, maximumFractionDigits: bytes < MB ? 9 : 3
   }) + ' GB';
   function updateTotal() {
     const button = $('Sum');
@@ -272,7 +282,7 @@
     button.setAttribute('aria-label', button.textContent + '. Switch to ' + (inGB ? 'MB' : 'GB'));
   }
   $('Sum').onclick = () => { inGB = !inGB; updateTotal(); };
-  const mb = bytes => (bytes / 1e6).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: bytes < 10000 ? 6 : 2 }) + ' MB';
+  const mb = bytes => (bytes / MB).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: bytes < 10000 ? 6 : 2 }) + ' MB';
   const speed = value => value == null ? '—' : value.toFixed(2) + ' MB/s';
   const time = at => new Date(at).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
   const stamp = at => range.value === '1' ? time(at) : new Date(at).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
@@ -642,7 +652,7 @@
         } else if (['total','media','other'].includes(k)) {
           const bytes = d[{total:'Total', media:'Media', other:'Other'}[k]];
           cell.textContent = mb(bytes);
-          cell.title = k === 'other' ? bytes.toLocaleString() + ' bytes' : gb(bytes);
+          cell.title = gb(bytes) + (k === 'other' ? ' · ' + bytes.toLocaleString() + ' bytes' : '');
         } else {
           cell.textContent = ({
             ip: d.CurrentIp, active: stamp(d.First) + ' – ' + stamp(d.Last),
@@ -652,6 +662,14 @@
       }
     }
     tick();
+  }
+  function intervalSeconds() {
+    const seconds = config.RefreshIntervalSeconds;
+    return [1, 3, 5, 10, 30, 60].includes(seconds) ? seconds : 10;
+  }
+  function startPolling() {
+    clearInterval(poll);
+    if (active) poll = setInterval(refresh, intervalSeconds() * 1000);
   }
   async function refresh(force = false) {
     if (!active || !config || !force && (fetching || document.hidden || $('Overview').hidden || (!detail.hidden && !progress) || !tip.hidden || page.querySelector('dialog[open]') || report?.Enabled === false)) return;
@@ -789,7 +807,8 @@
     $('Limit').value = Math.max(Number($('Limit').value), required);
   }
   function draft() {
-    const result = {...config, MaxColumns:Number($('Limit').value), AutoExpandColumns:$('Auto').checked, SpeedBehavior:$('Behavior').value, ColumnOrder:order.join(',')};
+    const result = {...config, MaxColumns:Number($('Limit').value), AutoExpandColumns:$('Auto').checked,
+      RefreshIntervalSeconds:Number($('Interval').value), SpeedBehavior:$('Behavior').value, ColumnOrder:order.join(',')};
     for (const [key, input] of Object.entries(choices)) result[key] = input.checked;
     return result;
   }
@@ -824,6 +843,7 @@
     $('Devices').setAttribute('aria-pressed', !settings);
     $('Settings').setAttribute('aria-pressed', settings);
     if (!settings) return;
+    $('Interval').value = intervalSeconds();
     $('Behavior').value = config.SpeedBehavior === 'Recent' ? 'Recent' : 'Session';
     $('Limit').value = config.MaxColumns;
     $('Auto').checked = config.AutoExpandColumns !== false;
@@ -837,6 +857,7 @@
     try {
       await ApiClient.updatePluginConfiguration(plugin, settings);
       config = settings;
+      startPolling();
       status(goBack ? 'Settings saved.' : '');
       if (goBack) tab(false);
       await refresh(true);
@@ -964,7 +985,7 @@
       if (!active || config !== settings) return;
       $('Enabled').disabled = $('Settings').disabled = false;
       clock = setInterval(tick, 1000);
-      poll = setInterval(refresh, 12000);
+      startPolling();
     } catch { status('Unable to read settings. Sign in with an administrator account.'); }
   });
 })();

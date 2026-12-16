@@ -13,6 +13,7 @@ public sealed class Settings : BasePluginConfiguration
 {
     public bool Enabled { get; set; } = true;
     public int MaxColumns { get; set; } = 4;
+    public int RefreshIntervalSeconds { get; set; } = 10;
     public bool AutoExpandColumns { get; set; } = true;
     public bool ShowConnectionType { get; set; }
     public bool ShowIp { get; set; }

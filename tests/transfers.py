@@ -150,6 +150,11 @@ def exercise(work, a, b):
     assert config["MaxColumns"] == 4 and not config["ShowSpeed"]
     assert b"DeviceActivityMonitor/Probe.js" not in urllib.request.urlopen(URL + "/web/index.html").read()
     assert config["SpeedBehavior"] == "Session"
+    assert config["RefreshIntervalSeconds"] == 10
+    for seconds in (1, 3, 5, 10, 30, 60):
+        config["RefreshIntervalSeconds"] = seconds
+        a.call(CONFIG, config)
+        assert a.call(CONFIG)["RefreshIntervalSeconds"] == seconds
     # Start with a version 2 database, including a row with no later measurements.
     with sqlite3.connect(work / "data/data/device-activity-monitor.db") as database:
         assert database.execute("PRAGMA user_version").fetchone()[0] == 3
@@ -344,6 +349,24 @@ def run(work):
                 INSERT INTO activity(day,device,name,account,client,ip,kind,item,play,title,first,last,bytes,requested)
                 VALUES(?,?,?,'','',?,'media','demo','','Demo',1,?,?,1)
                 """, (yesterday, f"viewer-{i}", name, ip, i + 1, (i+1)*1000))
+        # Historical rows can come from authentication and session data with
+        # different amounts of escaping. None of the identifiers are real devices.
+        aliases = [("Demo%27s+Phone", "10.0.0.30", 642),
+                   ("Demo's+Phone", "10.0.0.30", 1024**3 - 642),
+                   ("Demo%2527s%2520Phone", "10.0.0.31", 1024**2)]
+        for i, (name, ip, size) in enumerate(aliases):
+            database.execute("""
+                INSERT INTO activity(day,device,name,account,client,ip,kind,item,play,title,first,last,bytes,requested)
+                VALUES(?,'handset',?,'','Test',?,'media','film','','Film',?,?,?,1)
+                """, (yesterday, name, ip, 10 + i, 20 + i, size))
+            samples = [dict(Id=i + 1, Start=i * 10000000, End=(i + 1) * 10000000, Bytes=1000000)]
+            database.execute("INSERT INTO transfer_windows VALUES(?,?,?,?,?)",
+                             (yesterday, "handset", name, ip, json.dumps(samples)))
+        for i, name in enumerate(("Other+Tablet", "Model+", "C++", "A%2BB", "Caf%C3%A9+TV")):
+            database.execute("""
+                INSERT INTO activity(day,device,name,account,client,ip,kind,item,play,title,first,last,bytes,requested)
+                VALUES(?,?,?,'','Test','10.0.0.30','other','','','',1,1,123,0)
+                """, (yesterday, f"other-{i}", name))
         # Two 1 MB requests overlap for half a second. A third follows a long idle gap.
         samples = [dict(Id=1, Start=0, End=10000000, Bytes=1000000),
                    dict(Id=2, Start=5000000, End=15000000, Bytes=1000000),
@@ -391,6 +414,24 @@ def run(work):
         assert len([r for r in by_ip if r.get("CurrentIp") == "10.0.0.7"]) == 2
         assert sum(r["Total"] for r in by_name) == sum(r["Total"] for r in by_ip)
         print("Name and IP grouping, history, overlaps and idle time passed")
+        phone, = [r for r in by_name if r["Name"] == "Demo's Phone"]
+        assert phone["Media"] == 1025 * 1024**2 and phone["SampleCount"] == 3 and phone["Speed"] == 1
+        assert phone["CurrentIp"] == "10.0.0.31"
+        assert {"Other Tablet", "Model+", "C++", "A+B", "Café TV"} <= {r["Name"] for r in by_name}
+        phone_ips = [r for r in by_ip if r["Name"] == "Demo's Phone"]
+        assert sorted(r["Total"] for r in phone_ips) == [1024**2, 1024**3]
+        for group, item in [("name", phone)] + [("ip", r) for r in phone_ips]:
+            args = urlencode(dict(deviceId=item["Id"], groupBy=group, range=3))
+            assert b.call(API + "Report?" + args)[0]["Bytes"] == item["Media"]
+            assert b.call(API + "Addresses?" + args) == item["Ips"]
+        handset = [r for r in csv.DictReader(io.StringIO(export)) if r["Device ID"] == "handset"]
+        assert len(handset) == 2 and {r["Device name"] for r in handset} == {"Demo's Phone"}
+        assert sorted(float(r["MB"]) for r in handset) == [1, 1024]
+        assert all(float(r["Device daily rolling MB/s"]) == 1 for r in handset)
+        assert sum(int(r["Bytes"]) for r in handset) == phone["Total"]
+        with sqlite3.connect(db) as database:
+            assert database.execute("SELECT COUNT(*) FROM activity WHERE device='handset'").fetchone()[0] == 3
+        print("Name decoding, distinct devices, IP history, rolling rates, binary MB and CSV passed")
         for scope in ("", "?scope=invalid"):
             try:
                 b.call(API + "Clear" + scope, method="POST")

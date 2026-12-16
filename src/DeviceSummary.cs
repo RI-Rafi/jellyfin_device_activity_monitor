@@ -88,7 +88,7 @@ internal sealed class DeviceSummary(string id, bool recent)
     {
         var playing = session.NowPlayingItem;
         if (playing == null && !session.IsActive) return;
-        if (Name.Length == 0) Name = session.DeviceName ?? "";
+        if (Name.Length == 0) Name = Device.DisplayName(session.DeviceName);
         Connected = true;
         if (session.LastActivityDate >= _activity)
         {

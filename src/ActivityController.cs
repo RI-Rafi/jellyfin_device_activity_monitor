@@ -62,7 +62,7 @@ public sealed class ActivityController(IServiceProvider provider, ISessionManage
         if (period == null) return BadRequest();
         if (groupBy is not ("device" or "name" or "ip")) return BadRequest();
         var rows = _store.Read(period, groupBy == "device" ? deviceId : null,
-            includeRates: deviceId == null && Plugin.Options?.ShowSpeed == true);
+            includeRates: deviceId == null && Plugin.Options?.ShowSpeed == true, live: deviceId == null);
         string GroupId(Device device) => DeviceSummary.GroupId(groupBy, device.Id, device.Name, device.Ip);
         if (deviceId != null)
         {
@@ -109,7 +109,7 @@ public sealed class ActivityController(IServiceProvider provider, ISessionManage
         }
         if (recent && Plugin.Options?.ShowSpeed == true)
         {
-            foreach (var (key, samples) in _store.ReadWindows(period))
+            foreach (var (key, samples) in _store.ReadWindows(period, live: true))
             {
                 HttpContext.RequestAborted.ThrowIfCancellationRequested();
                 var id = DeviceSummary.GroupId(groupBy, key.Device, key.Name, key.Ip);
@@ -142,31 +142,52 @@ public sealed class ActivityController(IServiceProvider provider, ISessionManage
     {
         var period = Period(range);
         if (period == null) { Response.StatusCode = 400; return; }
-        var rates = _store.ReadWindows(period).ToDictionary(r => r.Key, r =>
+        var rates = new Dictionary<WindowKey, TransferWindow>();
+        foreach (var (key, samples) in _store.ReadWindows(period))
         {
-            var window = new TransferWindow();
-            window.Merge(r.Samples);
-            return window.MegabytesPerSecond();
-        });
+            if (!rates.TryGetValue(key, out var window)) rates[key] = window = new();
+            window.Merge(samples);
+        }
         Response.ContentType = "text/csv; charset=utf-8";
         Response.Headers.CacheControl = "no-store";
         Response.Headers.ContentDisposition = $"attachment; filename=\"activity-{period[0].From}-{period[^1].To}.csv\"";
         await using var output = new StreamWriter(Response.Body, new UTF8Encoding(true), 16384, leaveOpen: true);
         await output.WriteLineAsync("Day,Device ID,Device name,User,Client,IP,Type,Item ID,Title,First UTC,Last UTC,Last media request UTC,Bytes,MB,Device daily rolling MB/s,Snapshot,Connection Type,Playback MB/s,Media bitrate Mbps,Playback requests");
-        foreach (var row in _store.Read(period))
+        foreach (var row in ExportRows(_store.Read(period)))
         {
             HttpContext.RequestAborted.ThrowIfCancellationRequested();
             var key = row.Key;
             var device = key.Device;
             var data = row.Data;
-            var rate = key.Kind == "media" ? rates.GetValueOrDefault(new(key.Day, device.Id, device.Name, device.Ip)) : null;
+            var rate = key.Kind == "media" ? rates.GetValueOrDefault(new(key.Day, device.Id, device.Name, device.Ip))?.MegabytesPerSecond() : null;
             await output.WriteLineAsync(string.Join(",", key.Day, Cell(device.Id), Cell(device.Name), Cell(device.User),
                 Cell(device.Client), Cell(device.Ip), key.Kind, Cell(key.Item), Cell(data.Title), Time(data.First), Time(data.Last),
-                Time(data.LastRequest), data.Bytes, (data.Bytes / 1_000_000m).ToString(CultureInfo.InvariantCulture),
+                Time(data.LastRequest), data.Bytes, (data.Bytes / 1_048_576m).ToString(CultureInfo.InvariantCulture),
                 Number(rate), data.Snapshot == null ? "-" : Cell(data.Snapshot),
                 ConnectionClassifier.Classify(device.Ip), Number(data.Reading?.Speed),
                 Number(data.Reading?.Bitrate / 1_000_000), data.Reading?.Count.ToString(CultureInfo.InvariantCulture) ?? "-"));
         }
+    }
+
+    // The store orders rows by day and device ID. Coalesce only encoding
+    // variants of the same record, without combining users, IPs, plays or IDs.
+    private static IEnumerable<Record> ExportRows(IEnumerable<Record> rows)
+    {
+        var group = new Dictionary<ActivityKey, Entry>();
+        (string Day, string Device)? current = null;
+        foreach (var (key, data) in rows)
+        {
+            var next = (key.Day, key.Device.Id);
+            if (current != next)
+            {
+                foreach (var pair in group) yield return new(pair.Key, pair.Value);
+                group.Clear();
+                current = next;
+            }
+            if (group.TryGetValue(key, out var prior)) prior.Merge(data);
+            else group.Add(key, data);
+        }
+        foreach (var pair in group) yield return new(pair.Key, pair.Value);
     }
 
     private static string Number(double? value) => value?.ToString("F3", CultureInfo.InvariantCulture) ?? "-";

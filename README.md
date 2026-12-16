@@ -16,13 +16,15 @@ Device Activity Monitor is a Jellyfin 12.4 server plugin for administrators. It 
 3. Open the **Catalog**, install **Device Activity Monitor** and restart Jellyfin.
 4. Open **Dashboard → Plugins → Device Activity Monitor**. Collection starts when the plugin loads.
 
+**Already running the original 1.0.0.5?** This rebuild keeps that version number. To receive it, uninstall Device Activity Monitor in Jellyfin, restart the server, then install it again from the refreshed catalog and restart once more. Look for **Dashboard refresh interval** in Settings to confirm the rebuild is installed. Leave the activity cache intact so earlier records remain available.
+
 Install on the server once. Phones, TVs and browsers can all appear in the report. Passive speed measurements work for media that flows through Jellyfin, including native TV and phone playback.
 
 ## Read the dashboard
 
-**Today's Devices** uses the Jellyfin server's calendar day. **Days** offers 1, 3 or 7 days, 1, 3 or 6 months, 1 year or all time. These periods end today. The dashboard refreshes about every 12 seconds while visible. Select **Refresh** for an immediate update. Last Request updates every second.
+**Today's Devices** uses the Jellyfin server's calendar day. **Days** offers 1, 3 or 7 days, 1, 3 or 6 months, 1 year or all time. These periods end today. The dashboard refreshes every 10 seconds by default while visible. Change this in **Settings → Dashboard refresh interval**. Select **Refresh** for an immediate update. Last Request updates every second.
 
-Select the **MB sent** total beside the device count to switch to GB. Select it again to return to MB. Hover over that figure for the other unit. This affects only the summary. The table stays in decimal MB. One GB equals 1,000 MB.
+Select the **MB sent** total beside the device count to switch to GB. Select it again to return to MB. Hover over that figure for the other unit. This affects only the summary. The table stays in MB. For traffic totals the monitor uses the 1,024 convention, so **1,024 MB = 1 GB**. Both displays use the original byte count before rounding.
 
 ### Select specific dates
 
@@ -39,6 +41,8 @@ Open **Days → Select Date**. The arrows move between months with recorded acti
 - **Each active device** is the default. Matching names share a row across addresses and device IDs. Name matching ignores capitalization and surrounding spaces. The row shows the current address of the most recently active matching session, falling back to the latest recorded address. Hover or select the name to see its IP history. Inactive devices remain visible in grey for the selected days.
 - **Device IP** combines records only when the name and IP both match. A phone and TV using the same address keep separate rows. A TV seen at two addresses has two rows. The IP appears under the name when its column is hidden.
 
+The monitor decodes names when reading records, including activity saved before this fix. For example, `Demo%27s+Phone`, `Demo's+Phone` and `Demo's Phone` appear as **Demo's Phone**. Encoded spaces, apostrophes and Unicode names work in both groups, IP history, media history and exports. A trailing plus in a model name such as `Phone+` is preserved. You do not need to clear the cache. Raw device IDs still associate playback and session state with the correct records. Sharing an IP alone never joins different names.
+
 Rows start in order of first recorded activity in the selected period. A new arrival goes below earlier devices. Hover over a column heading or tap its label for help. The Device Name arrow sorts alphabetically, then in reverse, then restores first-seen order. The other sort arrows work the same way. A manual data refresh retains your sorting. Reloading or reopening the page resets it. Resource snapshots have no single sort value.
 
 The dot before a device name follows Jellyfin's session state. **White** means connected, **green** means playing and **yellow** means paused. When Jellyfin reports a disconnect or the monitor detects an expired session, the dot turns **red for one minute**. Then the entire row and dot turn grey. A lost network connection may take time to expire in Jellyfin. The brief disconnect indicator is kept in memory. A selection that excludes today shows historical activity without live playback.
@@ -50,7 +54,7 @@ The grey icon beside a name is a guess based on the device name and client, such
 | Device Name | Shows the status dot, name and editable icon. Hover over or select the name for its recorded IP addresses. The column stays pinned during horizontal scrolling. |
 | Activity | Current or paused playback, or the last title while idle. Hover or select for the play position, runtime and remaining minutes, followed by titles, dates, MB per title and individual playback starts. The countdown pauses with playback. Live streams or clients without timing data may omit some times. |
 | Last Request | Time since the start of the most recent request that returned media data. The display switches from seconds to minutes at 60 seconds, to hours at 60 minutes and to days at 24 hours. Hover over the value for the exact date and time. A dash means no media request was recorded for this row in the selected period. |
-| Total Data Sent | Media plus other attributable HTTP response bodies for the selected days, in decimal MB. Hover over the amount to see GB. |
+| Total Data Sent | Media plus other attributable HTTP response bodies for the selected days, in MB. Hover over the amount to see GB. |
 
 Grouping affects the dashboard only. The underlying records and CSV preserve the original device IDs. Two physical devices with the same name at the same IP can share a row in both views. Session state follows Jellyfin, so a disconnected player can remain bright until Jellyfin expires its session. Behind a proxy, addresses reflect what Jellyfin sees.
 
@@ -61,6 +65,8 @@ Starting a video or audio stream, fetching a new segment, seeking to a part the 
 A player can stream an entire episode through one HTTP request. If it starts at 10:00 and keeps receiving data through the same request, **Last Request** will show **15 min ago** at 10:15 while **Media sent** keeps increasing. If the player requests another segment at 10:15:10 and the dashboard refreshes at 10:15:15, the counter will show **5s ago**.
 
 ## Settings
+
+**Dashboard refresh interval** offers 1, 3, 5, 10 or 30 seconds, or 1 minute. **Save settings** applies the selected interval immediately. Automatic requests pause while the page is hidden, Settings is open or monitoring is off. A slow report finishes before the next automatic request can start. Shorter intervals make more dashboard requests. They do not change how often the server counts bytes, measures speed or saves batches. Last Request and the playback clock still tick locally every second.
 
 **Auto-expand** is on by default. Checking another column raises **Maximum columns** when more room is needed. To set a fixed limit, choose a number from 4 to 13 and select **Save settings**. That turns off Auto-expand and keeps your limit when you check more columns. Turn Auto-expand back on to fit all checked columns.
 
@@ -98,7 +104,7 @@ Check **Show Average speed**, choose **Average Transfer Speed behavior** and sav
 - **Current playback (default)** combines requests for the same play on the same device. A seek or new stream segment contributes to that play. Starting another title or replaying the same episode starts a new average. A single open response produces a reading after data starts flowing and updates during transfer. When idle, the row shows the latest play in the selected period. The measurement is saved with the play's start date. The monitor can match early media writes that arrive up to 90 seconds before the playback notification. Clients that never report a play and standalone downloads can still contribute to Media sent. Use the three-request option to see their rates.
 - **Last 3 media requests** uses the most recent three measured requests in the displayed group and date selection, or fewer while the window fills. This can span titles, devices grouped under one name and downloads. Each long-running request occupies a single slot. The oldest request drops out when another starts.
 
-**Average speed = media MB sent ÷ active transfer seconds.** Time runs from receipt of a request to its latest successful write. Parallel requests share elapsed time. Gaps between requests are excluded. For example, 12 MB sent over four active seconds gives 3 MB/s. While streaming, the monitor publishes byte updates roughly once a second and on completion. The dashboard picks them up on refresh. A dash means that no matching transfer has been measured.
+**Average speed = media bytes sent ÷ 1,000,000 ÷ active transfer seconds.** Transfer rates use decimal network units so the Mbps comparison stays consistent with Jellyfin. Time runs from receipt of a request to its latest successful write. Parallel requests share elapsed time. Gaps between requests are excluded. For example, 12,000,000 bytes sent over four active seconds gives 3 MB/s. While streaming, the monitor publishes byte updates roughly once a second and on completion. The dashboard picks them up on refresh. A dash means that no matching transfer has been measured.
 
 #### Reading the bitrate comparison
 
@@ -114,7 +120,7 @@ Snapshots use the optional Jellyfin Resource Monitor plugin on the same server. 
 
 ## What the numbers measure
 
-The plugin counts successful HTTP response body writes by Jellyfin. **1 MB = 1,000,000 bytes**. Direct audio and video streams, byte ranges, HLS segments, media file downloads and supported live streams contribute to Media sent. The plugin groups media by device, item and server day. It counts the bytes in the stream sent to the client, including transcoded output. It never estimates from the full file size or the fraction watched.
+The plugin counts successful HTTP response body writes by Jellyfin. Traffic totals use **1 MB = 1,048,576 bytes** and **1 GB = 1,073,741,824 bytes**. These are binary units (MiB and GiB) displayed as MB and GB. This applies to the summary, device totals, title history, hover conversions and CSV amounts. Earlier releases displayed decimal totals. Recorded bytes stay the same. Direct audio and video streams, byte ranges, HLS segments, media file downloads and supported live streams contribute to Media sent. The plugin groups media by device, item and server day. It counts the bytes in the stream sent to the client, including transcoded output. It never estimates from the full file size or the fraction watched.
 
 For a 299 MB episode, if Jellyfin writes 149.5 MB before the stream stops, the title shows 149.5 MB. If a seek requests 2 MB of that range again, the title increases to 151.5 MB. Switching episodes starts a separate title total. A playback notification by itself adds zero bytes.
 
@@ -134,7 +140,7 @@ Totals exclude unmatched requests, server API keys, static web assets, WebSocket
 
 **Export selected days** uses the current preset or calendar selection. **Export all** includes all recorded dates. Both download a CSV to the administrator's browser and preserve separate device IDs, media, other traffic and playback starts. CSV dates use the server day and timestamps use UTC. Backups contain private activity and should stay private.
 
-- **Bytes** and **MB** are traffic totals. Playback start rows contribute zero traffic, so the same bytes are never counted twice.
+- **Bytes** and **MB** are traffic totals. The CSV combines equivalent spellings within each matching server day, device ID, account, client, IP, record type, item and play. Distinct device IDs stay separate even if their dashboard names match. Playback start rows contribute zero traffic, so the same bytes are never counted twice.
 - **Device daily rolling MB/s** covers up to three requests for one server day, device ID, name and IP. It may repeat on multiple media rows. Do not sum these speeds.
 - **Playback MB/s**, **Media bitrate Mbps** and **Playback requests** describe an individual play. The export includes both speed modes regardless of which one is displayed. Missing measurements, including fields added after the activity was recorded, use `-`. A measured zero stays zero. Live dots, progress and local icon preferences are display state.
 - Existing databases upgrade in place. The plugin keeps earlier totals and playback starts. It cannot recreate per-play rates for older records.
@@ -143,11 +149,13 @@ Totals exclude unmatched requests, server API keys, static web assets, WebSocket
 
 Activity stays in `device-activity-monitor.db` in Jellyfin's data directory until cleared. It includes device identifiers, names, account names, client apps, IPs, titles, timestamps and the selected measurements. The plugin stores no media, passwords or access tokens. Reports, address lists, exports and deletion require administrator access.
 
-Media writes pass through a counting stream. The plugin batches increments in memory and commits them to a separate SQLite database about every 15 seconds, on report requests and on normal shutdown. An abrupt power loss can lose the unsaved batch. Daily rows combine repeated requests for the same device, account, address, client and item. Individual playback starts hold optional resource snapshots. The monitor saves a compact speed summary per playback and up to three recent request intervals per server day, device ID, name and IP. The calendar loads recorded dates only when opened. The database uses a schema version and indexes for day and device queries. Counting writes replaces the server's direct file-send optimization on metered responses, so CPU cost can vary with throughput.
+Media writes pass through a counting stream. The plugin batches increments in memory and commits them to a separate SQLite database about every 15 seconds, on detailed history or export requests and on normal shutdown. Dashboard refreshes read pending counts alongside a snapshot of saved records without forcing a database write. An abrupt power loss can lose the unsaved batch. Daily rows combine repeated requests for the same device, account, address, client and item. Individual playback starts hold optional resource snapshots. The monitor saves a compact speed summary per playback and up to three recent request intervals per server day, device ID, name and IP. The calendar loads recorded dates only when opened. The database uses a schema version and indexes for day and device queries. Counting writes replaces the server's direct file-send optimization on metered responses, so CPU cost can vary with throughput.
 
 ## Build and test
 
-Use the .NET 10 SDK to run `dotnet build src -c Release`. For a new release, increase the four-part project version and run `python3 scripts/package.py` with Python 3.10 or newer. Commit the updated manifest and its new ZIP together. Keep earlier versions and archives available. The packaging script refuses to overwrite a published version.
+Use the .NET 10 SDK to run `dotnet build src -c Release`. For a new release, increase the four-part project version and run `python3 scripts/package.py` with Python 3.10 or newer. Commit the updated manifest and its new ZIP together. Keep earlier versions and archives available. The default packaging command requires a higher version.
+
+For a fresh-install rebuild of the latest version, use `python3 scripts/package.py --repack --changelog "Release notes"`. The script preserves the earlier archive and replaces only the current catalog entry with a new ZIP URL and checksum. Jellyfin checks for a [higher version when offering updates](https://github.com/jellyfin/jellyfin/blob/master/Emby.Server.Implementations/Updates/InstallationManager.cs#L468-L473). Existing installations of that version need a reinstall to pick up the rebuild.
 
 The integration suite runs the newest catalog ZIP with a disposable Jellyfin 12.4 server on Linux. It needs Jellyfin Web, Jellyfin FFmpeg with ffprobe beside it, Python 3.10+, iproute2, and permission to create a user and network namespace. Set the executable paths for your installation. The temporary directory needs sufficient free space for Jellyfin startup.
 
@@ -158,7 +166,7 @@ export FFMPEG=/path/to/ffmpeg
 unshare -Urn bash -c 'ip link set lo up && python3 tests/transfers.py'
 ```
 
-The suite creates two sample episodes and checks seeks, repeated ranges, HLS, interrupted transfers, full downloads, device separation, native player matching, name and IP grouping, overlapping transfers, both speed modes, an open response, playback timing, pause and disconnect state, CSV, administrator access, database upgrades, restart persistence, nonconsecutive dates and clearing.
+The suite creates two sample episodes and checks seeks, repeated ranges, HLS, interrupted transfers, full downloads, device separation, native player matching, name and IP grouping, encoded device names, binary traffic totals, refresh settings, overlapping transfers, both speed modes, an open response, playback timing, pause and disconnect state, CSV, administrator access, database upgrades, restart persistence, nonconsecutive dates and clearing.
 
 ## Related plugin
 
