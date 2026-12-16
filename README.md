@@ -33,10 +33,16 @@ The initial order follows first recorded activity in the selected period, with l
 | --- | --- |
 | Device Name | White with a green dot for an active Jellyfin session or player, grey for an inactive device. Hover or select the name for every recorded IP address. |
 | Activity | Current or paused playback, or the last title if idle. Hover or select it to see titles, server dates, days ago, MB per title and individual playback starts for the selected period. |
-| Last Request | Time since the latest request that returned media bytes. It shows seconds below one minute and whole minutes from 60 seconds onward. Hover for the exact time. One long-running request can keep sending data as this number grows. |
+| Last Request | Time since the start of the most recent request that returned media data. The display switches from seconds to minutes at 60 seconds, to hours at 60 minutes and to days at 24 hours. Hover over the value for the exact date and time. A dash means no media request was recorded for this row in the selected period. |
 | Total Data Sent | Media plus other attributable HTTP response bodies for the selected days, in decimal MB. Hover over an amount to see the byte count. |
 
 Grouping affects the dashboard only. The underlying records and CSV preserve the original device IDs. Two physical devices with the same name at the same IP can share a row in both views. Session state follows Jellyfin, so a disconnected player can remain bright until Jellyfin expires its session. Behind a proxy, addresses reflect what Jellyfin sees.
+
+### Why can Last Request increase during playback?
+
+Starting a video or audio stream, fetching a new segment, seeking to a part the player needs to download, or downloading a media file can all start a new request. The counter resets to the age of that request when the dashboard receives the updated data. Browsing the library or reporting playback progress leaves the counter unchanged.
+
+A player can stream an entire episode through one HTTP request. If it starts at 10:00 and keeps receiving data through the same request, **Last Request** will show **15 min ago** at 10:15 while **Media sent** keeps increasing. If the player requests another segment at 10:15:10 and the dashboard refreshes at 10:15:15, the counter will show **5s ago**.
 
 ## Settings
 

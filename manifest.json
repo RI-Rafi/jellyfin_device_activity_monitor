@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/RI-Rafi/jellyfin_device_activity_monitor/main/assets/device-activity-monitor.png",
     "versions": [
       {
+        "version": "1.0.0.4",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/RI-Rafi/jellyfin_device_activity_monitor/main/packages/Jellyfin.Plugin.DeviceActivityMonitor_1.0.0.4.zip",
+        "checksum": "bbc9236a4c088a4e1e757815e4d19c3f",
+        "timestamp": "2026-12-16T14:17:38Z",
+        "changelog": "Last Request now switches from seconds to minutes, hours and days as time passes. Hover for the exact timestamp."
+      },
+      {
         "version": "1.0.0.3",
         "targetAbi": "12.4.0.0",
         "sourceUrl": "https://raw.githubusercontent.com/RI-Rafi/jellyfin_device_activity_monitor/main/packages/Jellyfin.Plugin.DeviceActivityMonitor_1.0.0.3.zip",

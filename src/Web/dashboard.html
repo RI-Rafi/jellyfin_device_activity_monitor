@@ -176,7 +176,7 @@
   const columns = {
     device: ['Device Name', null, 'White means active or playing. Grey means inactive. Select a device for its recorded IP addresses. The initial order follows first activity.'],
     activity: ['Activity', null, 'Current or most recent title. Select it for media by date, amount sent and playback starts in this period.'],
-    last: ['Last Request', null, 'Time since the last request that returned media. One long stream can keep sending data while this number grows.'],
+    last: ['Last Request', null, 'Time since the latest media request started. A stream can keep sending data for minutes without another request. Hover over the time for the exact date and time.'],
     total: ['Total Data Sent', null, 'Media and other attributed response bytes combined. One MB equals 1,000,000 bytes.'],
     ip: ['Device IP', 'ShowIp', 'Current IP when active, otherwise the most recent address in this period.'],
     connection: ['Connection Type', 'ShowConnectionType', 'Estimates Local Network, Tailscale or Direct from the latest IP. Proxies may hide the original address.'],
@@ -218,11 +218,22 @@
     return sequence.filter(k => !columns[k][1] || extras.includes(k));
   }
   const sequence = settings => [...new Set(['device', ...settings.ColumnOrder.split(','), ...keys])].filter(k => keys.includes(k));
+  function requestAge(elapsedMs) {
+    const seconds = Math.max(0, Math.floor(elapsedMs / 1000));
+    if (seconds < 60) return seconds + 's ago';
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 60) return minutes + ' min ago';
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return hours === 1 ? '1 hour ago' : hours + ' hours ago';
+    const days = Math.floor(hours / 24);
+    return days === 1 ? '1 day ago' : days.toLocaleString() + ' days ago';
+  }
   function tick() {
     if (document.hidden || $('Overview').hidden) return;
+    const now = Date.now() + offset;
     for (const cell of page.querySelectorAll('[data-request]')) {
-      const seconds = Math.max(0, Math.floor((Date.now() + offset - Number(cell.dataset.request)) / 1000));
-      cell.textContent = seconds < 60 ? seconds + 's ago' : Math.floor(seconds / 60).toLocaleString() + ' min ago';
+      const age = requestAge(now - Number(cell.dataset.request));
+      if (cell.textContent !== age) cell.textContent = age;
     }
   }
   function closeDetail() {
