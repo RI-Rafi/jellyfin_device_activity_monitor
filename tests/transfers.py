@@ -52,6 +52,19 @@ class Client:
             body = response.read()
             return json.loads(body) if body else None
 
+    def upload(self, data, digest=None, filename="device-activity.csv", mime="text/csv", status=200):
+        headers = {"X-Activity-File": filename, "Content-Type": mime,
+                   "Authorization": f'MediaBrowser Token="{self.token}"'}
+        if digest is not None:
+            headers["X-Activity-Confirm"] = digest
+        req = urllib.request.Request(URL + API + "Import", data=data, headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=15) as response:
+                assert status == response.status
+                return json.load(response)
+        except urllib.error.HTTPError as error:
+            assert error.code == status, (error.code, error.read()[:160])
+
     def login(self, user="testadmin"):
         self.token = ""
         result = self.call("/Users/AuthenticateByName", {"Username": user, "Pw": PASSWORD})
@@ -279,6 +292,10 @@ def exercise(work, a, b):
     assert sum(int(row["Bytes"]) for row in rows if row["Device ID"] == "beta" and row["Type"] == "media") == SIZE
     assert any(r["Playback requests"] == "5" and float(r["Playback MB/s"]) > 0 for r in rows)
     assert all(r["Media bitrate Mbps"] == "-" for r in rows if r["Type"] != "play")
+    backup = text.encode("utf-8-sig")
+    digest = a.upload(backup)["Digest"]
+    result = a.upload(backup, digest)
+    assert result["Added"] == result["Updated"] == result["Bytes"] == 0, result
     config["Enabled"] = False
     b.call(CONFIG, config)
     before = b.row()["Total"]
@@ -289,6 +306,7 @@ def exercise(work, a, b):
     b.call("/Users/New", dict(Name="viewer", Password=PASSWORD))
     viewer = Client("viewer")
     viewer.login("viewer")
+    viewer.upload(text.encode(), status=403)
     for path in ("Report", "Dates", "Addresses?deviceId=alpha", "Export", "Clear"):
         try:
             viewer.open(API + path, method="POST" if path == "Clear" else "GET")
@@ -302,6 +320,88 @@ def exercise(work, a, b):
     ended = next(d for d in report["Devices"] if d["Id"] == "viewer")
     assert not ended["Connected"] and 0 <= report["Now"] - ended["DisconnectedAt"] < 60000, ended
     print("Separate download, CSV, disable switch, admin checks and disconnect passed")
+    return backup
+
+
+def imports(client, backup):
+    # Restore the real catalog export from the first test server.
+    preview = client.upload(backup)
+    assert preview["Digest"] == hashlib.sha256(backup).hexdigest().upper()
+    assert client.call(API + "Report?range=all")["Devices"] == []
+    client.upload(backup, "wrong-preview", status=409)
+    client.upload(backup, filename="device.csv.exe", status=400)
+    client.upload(backup, mime="application/octet-stream", status=400)
+    restored = client.upload(backup, preview["Digest"])
+    assert restored["Added"] == preview["Rows"] and restored["Bytes"] == preview["TotalBytes"]
+    assert client.upload(backup, preview["Digest"])["Bytes"] == 0
+    client.check_bytes(SIZE)
+    assert client.row()["Speed"] > 0 and client.row()["SampleCount"] == 0
+    history = client.call(API + "Report?deviceId=alpha")
+    assert sorted(len(r["Plays"]) for r in history) == [1, 2]
+    exported = list(csv.DictReader(io.StringIO(client.open(API + "Export").read().decode("utf-8-sig"))))
+    assert any(r["Playback requests"] == "5" and float(r["Playback MB/s"]) > 0 for r in exported)
+    print("Backup preview, admin restore, replay protection and playback readings passed")
+
+    columns = next(csv.reader(io.StringIO(backup.decode("utf-8-sig"))))
+    first = "2020-02-03T08:00:00.0000000Z"
+    title = 'A movie, "part two"'
+    original = ["2020-02-03", "archive", "Demo%27s+TV", "Viewer", "Test", "10.0.0.5", "media",
+                "abc", title, first, first, first, "1000000", "1", "2.500", "", "Local Network"]
+
+    def encode(rows, width=17, legacy=False):
+        header = columns[:width]
+        if legacy:
+            header[14] = "Speed Mbps"
+        output = io.StringIO()
+        csv.writer(output).writerows([header] + [r[:width] for r in rows])
+        return output.getvalue().encode()
+
+    # A bad final record must never result in a partial restore.
+    for col, value in ((1, ""), (2, "%3Dformula"), (3, " =1+1"), (4, "＠formula"), (8, "<script>"),
+                       (9, "not-a-date"), (12, "-1"), (13, "6"), (14, "NaN"),
+                       (15, '{"unknown":"value"}'), (15, '{"cpu.system":"<html>"}'), (16, "=formula")):
+        bad = original.copy()
+        bad[col] = value
+        bad[1] = "invalid" if col != 1 else value
+        data = encode([original, bad])
+        client.upload(data, hashlib.sha256(data).hexdigest().upper(), status=400)
+    for bad in (b"MZ\x00", b"PK\x03\x04", b"Day,Type\n", encode([original]) + b"\xff",
+                encode([original]) + b'"unclosed', encode([original, original]), b"\0" * 100):
+        client.upload(bad, status=400)
+    period = "dates:2020-02-03"
+    assert not client.call(API + "Report?range=" + period)["Devices"]
+    assert client.upload(encode([original], 16, True))["Rows"] == 1
+    assert client.upload(encode([original], 17, True))["Rows"] == 1
+    play = original.copy()
+    play[6], play[11:16] = "play", ["", "0", "0", "", '{"cpu.system":"15 %"}']
+    data = encode([original, play])
+    assert client.upload(data, client.upload(data)["Digest"])["Added"] == 2
+    history = client.call(API + "Report?range=" + period + "&deviceId=archive")
+    assert history[0]["Title"] == title
+    assert json.loads(history[0]["Plays"][0]["Snapshot"]) == {"cpu.system": "15 %"}
+    for size, start, expected in [(2, first, 1000000), (1, first, 0), (1, first.replace("08:", "10:"), 1000000)]:
+        update = original.copy()
+        update[9:14] = [start, start, start, str(size * 1000000), str(size)]
+        data = encode([update])
+        digest = client.upload(data)["Digest"]
+        assert client.upload(data, digest)["Bytes"] == expected
+        assert client.upload(data, digest)["Bytes"] == 0
+    row, = client.call(API + "Report?range=" + period)["Devices"]
+    assert row["Media"] == 3000000 and row["Name"] == "Demo's TV"
+    # Two older encodings may contribute separate traffic for the same device.
+    alias = original.copy()
+    alias[1:3] = ["alias", "Demo%27s+Device"]
+    other = alias.copy()
+    other[2] = "Demo's+Device"
+    literal = original.copy()
+    literal[1:3] = ["plus", "A%2BB"]
+    data = encode([alias, other, literal])
+    digest = client.upload(data)["Digest"]
+    assert client.upload(data, digest)["Bytes"] == 3000000
+    assert client.upload(data, digest)["Bytes"] == 0
+    by_id = {r["Id"]: r for r in client.call(API + "Report?range=" + period)["Devices"]}
+    assert by_id["alias"]["Total"] == 2000000 and by_id["plus"]["Name"] == "A+B"
+    print("Legacy layouts, quotes, snapshots, overlapping totals and invalid uploads passed")
 
 
 def run(work):
@@ -319,7 +419,7 @@ def run(work):
             """)
     a, b = Client("alpha"), Client("beta")
     with server(work):
-        exercise(work, a, b)
+        saved = exercise(work, a, b)
     yesterday = (date.today() - timedelta(days=1)).isoformat()
     addresses = {
         "100.63.255.255": "Direct", "100.64.0.0": "Tailscale",
@@ -445,7 +545,12 @@ def run(work):
         assert any(row["SampleCount"] for row in b.call(API + "Report?range=3")["Devices"])
         b.call(API + "Clear?scope=all", method="POST")
         assert b.call(API + "Report?range=all")["Devices"] == []
-    print("Restart, date filtering and clear passed")
+        imports(b, saved)
+    with server(work):
+        b.login()
+        b.check_bytes(SIZE)
+        assert len(b.call(API + "Report?deviceId=alpha")) == 2
+    print("Restart, date filtering, clear and restored history persistence passed")
 
 
 if __name__ == "__main__":

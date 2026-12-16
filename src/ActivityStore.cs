@@ -64,6 +64,7 @@ internal sealed class Entry
     public string? Snapshot { get; set; }
 
     public PlaybackReading? Reading { get; set; }
+    public double? SavedRate { get; set; }
 
     public Entry Copy() => (Entry)MemberwiseClone();
 
@@ -75,6 +76,7 @@ internal sealed class Entry
         LastRequest = Math.Max(LastRequest, value.LastRequest);
         if (value.Title.Length > 0) Title = value.Title;
         Snapshot ??= value.Snapshot;
+        SavedRate ??= value.SavedRate;
         if (value.Reading != null && (Reading == null || value.Reading.Bytes > Reading.Bytes))
             Reading = value.Reading;
     }
@@ -163,6 +165,46 @@ internal sealed class ActivityStore(IApplicationPaths paths)
         catch { connection.Dispose(); throw; }
     }
 
+    private static void WriteActivity(SqliteCommand command, Dictionary<ActivityKey, Entry> batch,
+        CancellationToken cancellation = default)
+    {
+        command.CommandText = """
+            INSERT INTO activity(day,device,name,account,client,ip,kind,item,play,title,first,last,bytes,requested,snapshot,reading,speed)
+            VALUES ($day,$device,$name,$user,$client,$ip,$kind,$item,$play,$title,$first,$last,$bytes,$request,$snapshot,$reading,$speed)
+            ON CONFLICT DO UPDATE SET
+              title=coalesce(nullif(excluded.title,''),title),
+              first=min(first,excluded.first), last=max(last,excluded.last),
+              bytes=bytes+excluded.bytes, requested=max(requested,excluded.requested),
+              snapshot=coalesce(snapshot,excluded.snapshot),
+              reading=coalesce(excluded.reading,reading), speed=coalesce(excluded.speed,speed)
+            """;
+        foreach (var (key, data) in batch)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var device = key.Device;
+            command.Parameters.Clear();
+            void Bind(string name, object? value) => command.Parameters.AddWithValue("$" + name, value ?? DBNull.Value);
+            Bind("day", key.Day);
+            Bind("device", device.Id);
+            Bind("name", device.Name);
+            Bind("user", device.User);
+            Bind("client", device.Client);
+            Bind("ip", device.Ip);
+            Bind("kind", key.Kind);
+            Bind("item", key.Item);
+            Bind("play", key.Play);
+            Bind("title", data.Title);
+            Bind("first", data.First);
+            Bind("last", data.Last);
+            Bind("bytes", data.Bytes);
+            Bind("request", data.LastRequest);
+            Bind("snapshot", data.Snapshot);
+            Bind("speed", data.SavedRate);
+            Bind("reading", data.Reading == null ? null : JsonSerializer.Serialize(data.Reading));
+            command.ExecuteNonQuery();
+        }
+    }
+
     public void Flush()
     {
         lock (_databaseLock)
@@ -183,39 +225,7 @@ internal sealed class ActivityStore(IApplicationPaths paths)
                 using var transaction = db.BeginTransaction();
                 using var command = db.CreateCommand();
                 command.Transaction = transaction;
-                command.CommandText = """
-                    INSERT INTO activity(day,device,name,account,client,ip,kind,item,play,title,first,last,bytes,requested,snapshot,reading)
-                    VALUES ($day,$device,$name,$user,$client,$ip,$kind,$item,$play,$title,$first,$last,$bytes,$request,$snapshot,$reading)
-                    ON CONFLICT DO UPDATE SET
-                      title=coalesce(nullif(excluded.title,''),title),
-                      first=min(first,excluded.first), last=max(last,excluded.last),
-                      bytes=bytes+excluded.bytes, requested=max(requested,excluded.requested),
-                      snapshot=coalesce(snapshot,excluded.snapshot),
-                      reading=coalesce(excluded.reading,reading)
-                    """;
-                foreach (var (key, data) in batch)
-                {
-                    var device = key.Device;
-                    command.Parameters.Clear();
-                    void Bind(string name, object? value) => command.Parameters.AddWithValue("$" + name, value ?? DBNull.Value);
-                    Bind("day", key.Day);
-                    Bind("device", device.Id);
-                    Bind("name", device.Name);
-                    Bind("user", device.User);
-                    Bind("client", device.Client);
-                    Bind("ip", device.Ip);
-                    Bind("kind", key.Kind);
-                    Bind("item", key.Item);
-                    Bind("play", key.Play);
-                    Bind("title", data.Title);
-                    Bind("first", data.First);
-                    Bind("last", data.Last);
-                    Bind("bytes", data.Bytes);
-                    Bind("request", data.LastRequest);
-                    Bind("snapshot", data.Snapshot);
-                    Bind("reading", data.Reading == null ? null : JsonSerializer.Serialize(data.Reading));
-                    command.ExecuteNonQuery();
-                }
+                WriteActivity(command, batch);
                 foreach (var (key, window) in windows)
                 {
                     command.Parameters.Clear();
@@ -294,7 +304,7 @@ internal sealed class ActivityStore(IApplicationPaths paths)
         using var transaction = live ? BeginLiveRead(query, () =>
             pending = _pending.Select(p => new Record(p.Key, p.Value.Copy())).ToArray()) : null;
         query.CommandText = """
-            SELECT day,device,name,account,client,ip,kind,item,play,title,first,last,bytes,requested,snapshot,reading
+            SELECT day,device,name,account,client,ip,kind,item,play,title,first,last,bytes,requested,snapshot,reading,speed
             FROM activity WHERE day >= $from AND day <= $until
             """;
         if (deviceId is not null)
@@ -312,6 +322,9 @@ internal sealed class ActivityStore(IApplicationPaths paths)
                 Title = reader.GetString(9), First = reader.GetInt64(10), Last = reader.GetInt64(11),
                 Bytes = reader.GetInt64(12), LastRequest = reader.GetInt64(13),
                 Snapshot = reader.IsDBNull(14) ? null : reader.GetString(14),
+                // Old play rows used speed for an active download test. Only
+                // imported media rows use that column for a saved daily average.
+                SavedRate = !includeRates || key.Kind != "media" || reader.IsDBNull(16) ? null : reader.GetDouble(16),
                 Reading = !includeRates || reader.IsDBNull(15) ? null : JsonSerializer.Deserialize<PlaybackReading>(reader.GetString(15))
             });
         }
@@ -377,6 +390,64 @@ internal sealed class ActivityStore(IApplicationPaths paths)
             var ip = Device.Address(reader.GetString(2));
             if (DeviceSummary.GroupId(groupBy, reader.GetString(0), Device.DisplayName(reader.GetString(1)), ip) == id)
                 yield return ip;
+        }
+    }
+
+    public (int Added, int Updated, long Bytes) Restore(ActivityBackup backup, CancellationToken cancellation)
+    {
+        // Treat backup totals as cumulative counters. Compare by normalized device
+        // identity, including account and IP, and by timestamp for individual plays.
+        var spans = backup.Days.Select(day => new DaySpan(day, day)).ToArray();
+        lock (_databaseLock)
+        {
+            var existing = new Dictionary<ActivityKey, Entry>();
+            foreach (var (key, data) in Read(spans))
+            {
+                cancellation.ThrowIfCancellationRequested();
+                var match = key.Kind == "play" ? key with { Play = ActivityBackup.PlayKey(data.First) } : key;
+                if (!backup.Records.ContainsKey(match)) continue;
+                if (existing.TryGetValue(match, out var prior)) prior.Merge(data);
+                else existing.Add(match, data);
+            }
+
+            var batch = new Dictionary<ActivityKey, Entry>();
+            int added = 0, updated = 0;
+            long bytes = 0;
+            foreach (var (key, record) in backup.Records)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                var data = record.Data;
+                if (existing.TryGetValue(key, out var prior))
+                {
+                    if (key.Kind == "play") continue;
+                    // Completely separate intervals can be added. For overlaps
+                    // only fill the difference, never replay the whole counter.
+                    if (data.First <= prior.Last && prior.First <= data.Last)
+                        data.Bytes = Math.Max(0, data.Bytes - prior.Bytes);
+                    if (data.Bytes == 0 && data.First >= prior.First && data.Last <= prior.Last &&
+                        data.LastRequest <= prior.LastRequest) continue;
+                    if (prior.Last >= data.Last)
+                    {
+                        data.Title = prior.Title;
+                        data.SavedRate = prior.SavedRate;
+                    }
+                    updated++;
+                }
+                else added++;
+                bytes += data.Bytes;
+                batch.Add(record.Key, data);
+            }
+            if (batch.Count != 0)
+            {
+                using var db = Open();
+                using var transaction = db.BeginTransaction();
+                using var command = db.CreateCommand();
+                command.Transaction = transaction;
+                WriteActivity(command, batch, cancellation);
+                cancellation.ThrowIfCancellationRequested();
+                transaction.Commit();
+            }
+            return (added, updated, bytes);
         }
     }
 

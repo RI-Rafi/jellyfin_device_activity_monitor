@@ -16,7 +16,7 @@ Device Activity Monitor is a Jellyfin 12.4 server plugin for administrators. It 
 3. Open the **Catalog**, install **Device Activity Monitor** and restart Jellyfin.
 4. Open **Dashboard → Plugins → Device Activity Monitor**. Collection starts when the plugin loads.
 
-**Already running the original 1.0.0.5?** This rebuild keeps that version number. To receive it, uninstall Device Activity Monitor in Jellyfin, restart the server, then install it again from the refreshed catalog and restart once more. Look for **Dashboard refresh interval** in Settings to confirm the rebuild is installed. Leave the activity cache intact so earlier records remain available.
+**Upgrading from 1.0.0.5 or earlier?** Install version 1.0.0.6 through Jellyfin and restart the server. Your existing activity database stays in place. You only need a CSV to recover missing history or move it from another installation.
 
 Install on the server once. Phones, TVs and browsers can all appear in the report. Passive speed measurements work for media that flows through Jellyfin, including native TV and phone playback.
 
@@ -134,7 +134,7 @@ Ambiguous or unmatched responses stay unassigned. A player that loads a remote s
 
 Totals exclude unmatched requests, server API keys, static web assets, WebSockets, the monitor's own reports and exports, inbound traffic, HTTP headers, network overhead and traffic outside Jellyfin. IP addresses alone are never used to guess which device received a response. Additional or custom media routes may appear under Other data.
 
-## Storage, export and clearing history
+## Storage, export and restore
 
 **Enable monitoring** takes effect when toggled. Turning it off pauses collection and greys the table. Saved rows remain available for review and export. Disabling or uninstalling the entire plugin in Jellyfin also removes its dashboard when Jellyfin unloads it.
 
@@ -145,9 +145,26 @@ Totals exclude unmatched requests, server API keys, static web assets, WebSocket
 - **Playback MB/s**, **Media bitrate Mbps** and **Playback requests** describe an individual play. The export includes both speed modes regardless of which one is displayed. Missing measurements, including fields added after the activity was recorded, use `-`. A measured zero stays zero. Live dots, progress and local icon preferences are display state.
 - Existing databases upgrade in place. The plugin keeps earlier totals and playback starts. It cannot recreate per-play rates for older records.
 
+### Restore an activity CSV
+
+1. Sign in as a Jellyfin administrator. If this server already has history, use **Export all** to keep a copy before merging.
+2. At the bottom of **Settings**, open **Restore activity from CSV**. Choose one original `device-activity.csv` or dated CSV exported by this plugin. Both selected-day and full exports are supported, including the older layouts from 1.0.0.0 onward.
+3. Select **Preview CSV**. Check the server dates, record count and total data in the file. Cancel to leave the history unchanged.
+4. Select **Restore activity**. The result shows how many records were added, updated or unchanged and how many bytes were added. Open **Devices → Days → Select Date** to see earlier dates, or choose **All time**.
+
+The importer uses the exact **Bytes** field, including for older decimal MB exports. It restores device details, media and other traffic, request times, play starts, and available snapshots and speed readings. A saved daily average is used only when no measured requests are available. The CSV cannot recreate the individual transfer timings or live sessions. Old active speed tests stay separate from passive playback measurements.
+
+**How merging works.** The plugin compares the server day, device ID, decoded name, account, client, IP, record type and media item. It also compares the start time for individual plays. Repeating an identical backup adds no bytes. Separate time intervals add together. Where intervals overlap, the plugin keeps the larger byte total and the wider time range. For example, a 500 MB backup overlapping a 300 MB record adds 200 MB. The CSV contains aggregates, so the exact overlap between independently collected records cannot be reconstructed.
+
+**File checks.** Choose a trusted, unmodified UTF-8 CSV up to 8 MiB and 50,000 rows. The server accepts one import at a time. It checks the export header, row structure, field limits, dates, addresses, snapshots and byte totals. It rejects binary data, control characters, markup and unescaped spreadsheet formula prefixes. If a row fails validation, the import writes no activity. Use the original download if a spreadsheet editor changed the format.
+
+Preview and restore each send the file to your Jellyfin server. The plugin verifies that the file matches the preview using SHA-256, validates it again and applies the changes in one database transaction. It does not save the uploaded file or send it to an external scanner. These checks cannot establish who produced a backup or guarantee that a file is safe to open in a spreadsheet. See [OWASP's CSV injection guidance](https://owasp.org/www-community/attacks/CSV_Injection).
+
+### Clear activity
+
 **Clear cache** first offers **Today's Cache** for the current server day or **All Cache** for every date. The next dialog asks for confirmation. Clearing affects all devices for that scope, regardless of the Days or Group By selection. It removes the corresponding measurements, addresses and activity while keeping plugin settings and Jellyfin's own history intact.
 
-Activity stays in `device-activity-monitor.db` in Jellyfin's data directory until cleared. It includes device identifiers, names, account names, client apps, IPs, titles, timestamps and the selected measurements. The plugin stores no media, passwords or access tokens. Reports, address lists, exports and deletion require administrator access.
+Activity stays in `device-activity-monitor.db` in Jellyfin's data directory until cleared. It includes device identifiers, names, account names, client apps, IPs, titles, timestamps and the selected measurements. The plugin stores no media, passwords or access tokens. Reports, address lists, exports, restores and deletion require administrator access.
 
 Media writes pass through a counting stream. The plugin batches increments in memory and commits them to a separate SQLite database about every 15 seconds, on detailed history or export requests and on normal shutdown. Dashboard refreshes read pending counts alongside a snapshot of saved records without forcing a database write. An abrupt power loss can lose the unsaved batch. Daily rows combine repeated requests for the same device, account, address, client and item. Individual playback starts hold optional resource snapshots. The monitor saves a compact speed summary per playback and up to three recent request intervals per server day, device ID, name and IP. The calendar loads recorded dates only when opened. The database uses a schema version and indexes for day and device queries. Counting writes replaces the server's direct file-send optimization on metered responses, so CPU cost can vary with throughput.
 
@@ -166,7 +183,7 @@ export FFMPEG=/path/to/ffmpeg
 unshare -Urn bash -c 'ip link set lo up && python3 tests/transfers.py'
 ```
 
-The suite creates two sample episodes and checks seeks, repeated ranges, HLS, interrupted transfers, full downloads, device separation, native player matching, name and IP grouping, encoded device names, binary traffic totals, refresh settings, overlapping transfers, both speed modes, an open response, playback timing, pause and disconnect state, CSV, administrator access, database upgrades, restart persistence, nonconsecutive dates and clearing.
+The suite creates two sample episodes and checks seeks, repeated ranges, HLS, interrupted transfers, full downloads, device separation, native player matching, name and IP grouping, encoded device names, binary traffic totals, refresh settings, overlapping transfers, both speed modes, an open response, playback timing, pause and disconnect state, CSV, administrator access, database upgrades, restart persistence, nonconsecutive dates, clearing, CSV round trips, legacy formats, overlapping backups, duplicate imports and invalid uploads.
 
 ## Related plugin
 

@@ -87,6 +87,14 @@
 #damPage small { display:block; margin-top:.25em }
 #damPage .dam-off { opacity:.55; filter:grayscale(1) }
 #damPage .dam-below { margin:1.15em 0 }
+#damPage .dam-import { margin-top:1.5em; padding-top:1.4em; border-top:1px solid var(--line) }
+#damPage .dam-import .dam-flex { justify-content:flex-start; gap:.8em }
+#damPage #damCsv { max-width:100%; min-width:0; font-size:.9em }
+#damPage #damCsv::file-selector-button { background:#292e35; color:white; padding:.55em .85em; border:1px solid var(--line); border-radius:.42em; cursor:pointer; margin-right:.65em }
+#damPage #damImportStatus:not(:empty) { margin-top:1em; line-height:1.6; overflow-wrap:anywhere }
+#damPage #damImportStatus.dam-error { color:#ffaba7 }
+#damPage #damImportConfirm { margin-top:.7em; padding:1em; border:1px solid var(--line); border-radius:.55em; background:#12171d }
+#damPage #damImportConfirm p { margin:0 0 1em }
 #damPage #damStatus:not(:empty) { padding:0 0 1em; color:#f1ca85 }
 #damPage #damChoices { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(19em,100%),1fr)); gap:1em; margin:1.2em 0 }
 #damPage #damChoices label { align-items:start }
@@ -188,6 +196,19 @@
     <h2>Column order</h2>
     <ol id="damOrder"></ol>
     <div class="dam-flex"><button class="dam-blue" id="damSave">Save settings</button><button id="damCancel">Cancel</button></div>
+    <section class="dam-import" aria-labelledby="damImportTitle">
+      <h2 id="damImportTitle">Restore activity from CSV</h2>
+      <p class="dam-note" id="damImportHelp">Upload a trusted device-activity.csv backup from this plugin. Choose one original export at a time, up to 8 MiB and 50,000 records. Previewing leaves your history unchanged.</p>
+      <div class="dam-flex">
+        <input type="file" id="damCsv" accept=".csv,text/csv" aria-label="Upload device-activity.csv" aria-describedby="damImportHelp">
+        <button id="damPreview" disabled>Preview CSV</button>
+      </div>
+      <div id="damImportStatus" role="status"></div>
+      <div id="damImportConfirm" hidden>
+        <p class="dam-note">The restore adds missing history and keeps the larger byte count where records overlap. Repeated plays with the same start time are skipped. Existing activity stays in place.</p>
+        <div class="dam-flex"><button id="damRestore" class="dam-blue">Restore activity</button><button id="damDiscard">Cancel</button></div>
+      </div>
+    </section>
   </section>
   <div id="damDetail" role="region" aria-label="Device details" hidden></div>
   <div id="damTip" role="tooltip" hidden></div>
@@ -580,7 +601,7 @@
       tip.style.color = low ? '#ff7979' : '#fff';
       const comparison = rate.toFixed(2) + ' Mbps / ' + (required > 0 ? required.toFixed(2) + ' Mbps' : '—');
       tip.replaceChildren(node('div','Average Transfer Speed / Media Bitrate'), node('strong',comparison),
-        node('div', d.SampleCount + (d.SampleCount === 1 ? ' request' : ' requests') +
+        node('div', (d.SampleCount ? d.SampleCount + (d.SampleCount === 1 ? ' request' : ' requests') : 'Saved average') +
           (low ? ' · Below media bitrate' : required > 0 ? '' : ' · Bitrate unavailable')));
       placeTip(button);
     }
@@ -873,6 +894,70 @@
     if (!response.ok) throw new Error('Request failed');
     return response;
   }
+  const csvFile = $('Csv'), importStatus = $('ImportStatus');
+  let previewDigest = '', importEpoch = 0;
+  function resetImport(clear = true) {
+    importEpoch++;
+    previewDigest = '';
+    if (clear) csvFile.value = '';
+    csvFile.disabled = $('Restore').disabled = $('Discard').disabled = false;
+    $('Preview').disabled = !csvFile.files.length;
+    $('ImportConfirm').hidden = true;
+    importStatus.classList.remove('dam-error');
+    importStatus.textContent = '';
+  }
+  async function importCsv(restore) {
+    const file = csvFile.files[0];
+    if (!file || (restore && !previewDigest)) return;
+    const id = ++importEpoch;
+    csvFile.disabled = $('Preview').disabled = $('Restore').disabled = $('Discard').disabled = true;
+    importStatus.classList.remove('dam-error');
+    importStatus.textContent = restore ? 'Restoring activity…' : 'Checking export…';
+    try {
+      if (!/\.csv$/i.test(file.name) || !file.size || file.size > 8 * 1024 * 1024)
+        throw new Error('Choose a nonempty CSV export up to 8 MiB.');
+      const headers = {};
+      ApiClient.setRequestHeaders(headers);
+      headers['Content-Type'] = 'text/csv; charset=utf-8';
+      headers['X-Activity-File'] = encodeURIComponent(file.name);
+      if (restore) headers['X-Activity-Confirm'] = previewDigest;
+      const response = await fetch(url('Import'), {method:'POST', headers, body:file, cache:'no-store', redirect:'error'});
+      const result = await response.json().catch(() => null);
+      if (id !== importEpoch) return;
+      if (!response.ok || !result) {
+        if (response.status === 413) throw new Error('This export exceeds the upload limit. Select fewer days.');
+        throw new Error(result?.Message || 'Could not read the export. Check administrator access and the file format.');
+      }
+      if (!restore && result.Digest) {
+        previewDigest = result.Digest;
+        const period = result.First === result.Last ? result.First : result.First + ' – ' + result.Last;
+        importStatus.textContent = period + ' · ' + result.Days + (result.Days === 1 ? ' day' : ' days') +
+          ' · ' + result.Rows.toLocaleString() + (result.Rows === 1 ? ' record · ' : ' records · ') + mb(result.TotalBytes) + ' in backup';
+        $('ImportConfirm').hidden = false;
+      } else if (restore && result.Added != null) {
+        resetImport();
+        importStatus.textContent = 'Restore complete. ' + result.Added + ' added, ' + result.Updated + ' updated, ' +
+          result.Skipped + ' unchanged. ' + mb(result.Bytes) + ' added. Open Devices → Days to view earlier dates.';
+        await refresh(true);
+      } else throw new Error('Unexpected server response. Check the plugin version.');
+    } catch (error) {
+      if (id !== importEpoch) return;
+      previewDigest = '';
+      $('ImportConfirm').hidden = true;
+      importStatus.classList.add('dam-error');
+      importStatus.textContent = error.message || 'Could not restore this file.';
+    } finally {
+      if (id === importEpoch) {
+        csvFile.disabled = $('Restore').disabled = $('Discard').disabled = false;
+        $('Preview').disabled = !!previewDigest || !csvFile.files.length;
+      }
+    }
+  }
+  csvFile.onchange = () => resetImport(false);
+  $('Preview').onclick = () => importCsv(false);
+  $('Restore').onclick = () => importCsv(true);
+  $('Discard').onclick = () => resetImport();
+
   async function download(value, button) {
     button.disabled = true;
     try {
@@ -942,6 +1027,7 @@
   page.querySelector('.dam-scroll').addEventListener('scroll', hideTip);
   function hide() {
     active = fetching = false;
+    resetImport();
     epoch++;
     clearTimeout(statusTimer);
     for (const dialog of page.querySelectorAll('dialog[open]')) dialog.close();

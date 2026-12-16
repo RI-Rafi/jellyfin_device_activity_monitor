@@ -3,10 +3,11 @@ using System.Text.Json.Serialization;
 namespace Jellyfin.Plugin.DeviceActivityMonitor;
 
 // Only this compact total is persisted, once per play. Traffic bytes remain on media rows.
-internal sealed record PlaybackReading(long Bytes, long Ticks, int Count, double? Bitrate)
+internal sealed record PlaybackReading(long Bytes, long Ticks, int Count, double? Bitrate,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? SavedSpeed = null)
 {
     [JsonIgnore]
-    public double? Speed => Ticks > 0 ? Bytes * (TimeSpan.TicksPerSecond / 1_000_000d) / Ticks : null;
+    public double? Speed => SavedSpeed ?? (Ticks > 0 ? Bytes * (TimeSpan.TicksPerSecond / 1_000_000d) / Ticks : null);
 }
 
 internal sealed class PlaybackRate

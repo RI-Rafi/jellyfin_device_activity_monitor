@@ -137,6 +137,57 @@ public sealed class ActivityController(IServiceProvider provider, ISessionManage
         return NoContent();
     }
 
+    private static readonly SemaphoreSlim ImportGate = new(1, 1);
+
+    [Authorize(Roles = "Administrator"), HttpPost("Import")]
+    [RequestSizeLimit(ActivityBackup.MaxBytes)]
+    public async Task<IActionResult> Import(CancellationToken cancellation)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var filename = Request.Headers["X-Activity-File"].ToString();
+        if (filename.Length is < 5 or > 1024 || !filename.EndsWith(".csv", StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(Request.ContentType?.Split(';')[0].Trim(), "text/csv", StringComparison.OrdinalIgnoreCase) ||
+            Request.Headers.ContainsKey("Content-Encoding"))
+            return BadRequest(new { Message = "Select a CSV file exported by Device Activity Monitor." });
+        if (Request.ContentLength > ActivityBackup.MaxBytes) return StatusCode(413);
+        if (!ImportGate.Wait(0)) return StatusCode(429, new { Message = "Another import is running. Try again shortly." });
+        try
+        {
+            // Read only a bounded raw CSV body. No multipart files, paths,
+            // temporary uploads or cached copies of a previous preview.
+            var buffer = new byte[(int)(Request.ContentLength ?? ActivityBackup.MaxBytes) + 1];
+            int length = 0;
+            while (length < buffer.Length)
+            {
+                int count = await Request.Body.ReadAsync(buffer.AsMemory(length), cancellation);
+                if (count == 0) break;
+                length += count;
+            }
+            if (length > ActivityBackup.MaxBytes) return StatusCode(413);
+            var backup = ActivityBackup.Parse(buffer.AsSpan(0, length), cancellation);
+            if (!Request.Headers.TryGetValue("X-Activity-Confirm", out var confirm))
+                return Ok(new
+                {
+                    backup.Digest, Rows = backup.Records.Count, backup.TotalBytes,
+                    Days = backup.Days.Count, First = backup.Days.Min, Last = backup.Days.Max
+                });
+            if (!string.Equals(confirm.ToString(), backup.Digest, StringComparison.Ordinal))
+                return Conflict(new { Message = "The file changed. Preview the CSV again." });
+
+            var (added, updated, bytes) = _store.Restore(backup, cancellation);
+            return Ok(new { Added = added, Updated = updated, Skipped = backup.Records.Count - added - updated, Bytes = bytes });
+        }
+        catch (DecoderFallbackException)
+        {
+            return BadRequest(new { Message = "The file must be a UTF-8 CSV export." });
+        }
+        catch (InvalidDataException error)
+        {
+            return BadRequest(new { Message = error.Message });
+        }
+        finally { ImportGate.Release(); }
+    }
+
     [Authorize(Roles = "Administrator"), HttpGet("Export")]
     public async Task Export([FromQuery] string range = "1")
     {
@@ -152,14 +203,14 @@ public sealed class ActivityController(IServiceProvider provider, ISessionManage
         Response.Headers.CacheControl = "no-store";
         Response.Headers.ContentDisposition = $"attachment; filename=\"activity-{period[0].From}-{period[^1].To}.csv\"";
         await using var output = new StreamWriter(Response.Body, new UTF8Encoding(true), 16384, leaveOpen: true);
-        await output.WriteLineAsync("Day,Device ID,Device name,User,Client,IP,Type,Item ID,Title,First UTC,Last UTC,Last media request UTC,Bytes,MB,Device daily rolling MB/s,Snapshot,Connection Type,Playback MB/s,Media bitrate Mbps,Playback requests");
+        await output.WriteLineAsync(ActivityBackup.Header);
         foreach (var row in ExportRows(_store.Read(period)))
         {
             HttpContext.RequestAborted.ThrowIfCancellationRequested();
             var key = row.Key;
             var device = key.Device;
             var data = row.Data;
-            var rate = key.Kind == "media" ? rates.GetValueOrDefault(new(key.Day, device.Id, device.Name, device.Ip))?.MegabytesPerSecond() : null;
+            var rate = key.Kind == "media" ? rates.GetValueOrDefault(new(key.Day, device.Id, device.Name, device.Ip))?.MegabytesPerSecond() ?? data.SavedRate : null;
             await output.WriteLineAsync(string.Join(",", key.Day, Cell(device.Id), Cell(device.Name), Cell(device.User),
                 Cell(device.Client), Cell(device.Ip), key.Kind, Cell(key.Item), Cell(data.Title), Time(data.First), Time(data.Last),
                 Time(data.LastRequest), data.Bytes, (data.Bytes / 1_048_576m).ToString(CultureInfo.InvariantCulture),
@@ -198,8 +249,7 @@ public sealed class ActivityController(IServiceProvider provider, ISessionManage
     private static string Cell(string value)
     {
         if (string.IsNullOrEmpty(value)) return "-";
-        var trimmed = value.TrimStart();
-        if (trimmed.Length > 0 && "=+-@".Contains(trimmed[0])) value = "'" + value;
+        if (ActivityBackup.Formula(value)) value = "'" + value;
         return "\"" + value.Replace("\"", "\"\"") + "\"";
     }
 }

@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/RI-Rafi/jellyfin_device_activity_monitor/main/assets/device-activity-monitor.png",
     "versions": [
       {
+        "version": "1.0.0.6",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/RI-Rafi/jellyfin_device_activity_monitor/main/packages/Jellyfin.Plugin.DeviceActivityMonitor_1.0.0.6.zip",
+        "checksum": "f4fbfff7790cf0d7e51bdfb733f2a81d",
+        "timestamp": "2026-12-16T18:14:42Z",
+        "changelog": "Restore earlier Device Activity Monitor CSV exports from Settings with a validation preview, duplicate protection and a summary of restored activity."
+      },
+      {
         "version": "1.0.0.5",
         "targetAbi": "12.4.0.0",
         "sourceUrl": "https://raw.githubusercontent.com/RI-Rafi/jellyfin_device_activity_monitor/main/packages/Jellyfin.Plugin.DeviceActivityMonitor_1.0.0.5-222c69f650f8.zip",

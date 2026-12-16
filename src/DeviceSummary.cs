@@ -8,6 +8,8 @@ internal sealed class DeviceSummary(string id, bool recent)
     private readonly Dictionary<string, long> _ips = new();
     private long _lastTitle;
     private long _lastSnapshot;
+    private long _savedAt;
+    private double? _savedRate;
     private DateTime _activity;
     private readonly TransferWindow _window = new();
     private string? _currentIp;
@@ -43,9 +45,9 @@ internal sealed class DeviceSummary(string id, bool recent)
     public long Total { get; private set; }
     public long Media { get; private set; }
     public long Other => Total - Media;
-    public double? Speed => recent ? _window.MegabytesPerSecond() : _matches ? _reading?.Speed : null;
+    public double? Speed => recent ? _window.MegabytesPerSecond() ?? _savedRate : _matches ? _reading?.Speed : null;
     public int SampleCount => recent ? _window.Samples.Count : _matches ? _reading?.Count ?? 0 : 0;
-    public double? Bitrate => !_matches || (recent && (Playing.Length == 0 || _reading?.Count is null or 0)) ? null : Playing.Length > 0 ? _liveBitrate : _reading?.Bitrate;
+    public double? Bitrate => !_matches || (recent && (_window.Samples.Count == 0 || Playing.Length == 0 || _reading?.Count is null or 0)) ? null : Playing.Length > 0 ? _liveBitrate : _reading?.Bitrate;
     public bool Paused { get; private set; }
     public long? PositionTicks { get; private set; }
     public long? RuntimeTicks { get; private set; }
@@ -76,6 +78,11 @@ internal sealed class DeviceSummary(string id, bool recent)
             _item = record.Key.Item;
             _device = device.Id;
             _reading = data.Reading;
+        }
+        if (data.SavedRate != null && data.Last >= _savedAt)
+        {
+            _savedAt = data.Last;
+            _savedRate = data.SavedRate;
         }
         if (data.Snapshot != null && data.Last > _lastSnapshot)
         {
